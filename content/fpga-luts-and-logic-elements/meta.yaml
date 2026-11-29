@@ -1,0 +1,11 @@
+title: "FPGA Lookup Tables and Logic Elements"
+description: "How an FPGA computes anything: a multiplexer with memory on its data inputs is a lookup table (LUT), a LUT plus a D flip-flop and an output mux is a logic element, and Verilog's assign and always @(posedge clk) map to the two settings of that mux. Worked examples put a full adder in two LUTs and a 1 1 0 sequence detector in three logic elements."
+chapter: implementation-technologies
+section: programmable-logic
+order: 60200
+
+graphics:
+  01-video.youtube:
+    caption: "Video: from a mux with constants on its inputs to a lookup table, the logic element, a full adder in two LUTs, and a sequence-detector FSM in three logic elements, narrated over the interactive"
+  02-interactive.html:
+    caption: "Interactive: rewrite a mux's constants to change its function, address a 4-input LUT, toggle a logic element's output mux and clock its flip-flop, copy the full adder into two LUTs, and clock the 1 1 0 detector through three logic elements"
