@@ -1,0 +1,11 @@
+title: "FPGA Routing and Tool Flow"
+description: "The rest of an FPGA beyond its logic elements, shown on the Basys 3's Artix-7: switch boxes and why wiring sets the speed, SRAM configuration loaded from flash or over USB, I/O blocks and the .xdc file, the clock tree versus clock skew, and hard blocks (DSP multiply-accumulate, block RAM, clock managers), ending with a design followed through synthesis, placement, routing, timing and the bitstream."
+chapter: implementation-technologies
+section: programmable-logic
+order: 60201
+
+graphics:
+  01-video.youtube:
+    caption: "Video: the rest of the FPGA on your Basys 3, from switch boxes and configuration memory to I/O blocks, the clock tree and hard blocks, then the 1 1 0 detector through Vivado's steps, narrated over the interactive"
+  02-interactive.html:
+    caption: "Interactive: light each part of the chip, click switch-box bits to route a signal, load the configuration from flash or USB, drive a switch and an LED through an I/O block, compare the clock tree with ordinary routing, and follow a design through synthesis, placement, routing, timing and the bitstream"

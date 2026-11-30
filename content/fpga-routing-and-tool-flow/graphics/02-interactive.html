@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FPGA Routing and Tool Flow</title>
+<style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; background: var(--surround); }
+    body { display: flex; align-items: center; justify-content: center; }
+    .viewport-container { width: 100%; max-width: 100vw; aspect-ratio: 16/9; max-height: 100vh; position: relative; overflow: hidden; }
+    .design-surface { width: 1920px; height: 1080px; position: absolute; top: 0; left: 0;
+        transform-origin: top left; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        color: #1c2433; padding: 26px 52px; display: flex; flex-direction: column; }
+
+    .topbar { display: flex; align-items: center; gap: 28px; }
+    .anchor-sym { flex-shrink: 0; padding: 8px 14px; }
+    .anchor-sym svg { width: 150px; height: 62px; display: block; }
+    .titles { flex: 1; }
+    .titles h1 { color: #1c2433; font-size: 38px; line-height: 1.15; }
+    .titles h1 .sub { color: #5b6472; font-size: 25px; }
+    .titles .subtitle { color: #5b6472; font-size: 20px; margin-top: 4px; }
+    .page-count { flex-shrink: 0; color: #5b6472; font-size: 20px; padding: 8px 18px; border: 1px solid #d9dde3; }
+    .page-count b { color: #1c2433; font-size: 26px; }
+    .page-count, .defs-btn { height: 52px; line-height: 32px; }
+    .defs-btn { flex-shrink: 0; display: inline-flex; align-items: center; gap: 10px; font: inherit; font-size: 20px;
+        color: #1c2433; background: transparent; border: 1px solid #d9dde3; padding: 8px 18px; cursor: pointer; margin-right: -14px; }
+    .defs-btn .k { border: 1px solid #d9dde3; border-radius: 6px; padding: 0 8px; font-family: 'Menlo','Consolas',monospace; color: #5b6472; line-height: 26px; }
+    .defs-btn.on { border-color: #6b4fa8; background: rgba(107,79,168,0.08); }
+
+    .defs { position: absolute; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center; background: rgba(28,36,51,0.351); }
+    .defs.open { display: flex; }
+    .defs-card { width: 1480px; background: #ffffff; padding: 16px 38px 22px; }
+    .defs-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+    .defs-title { font-size: 34px; font-weight: 600; color: #1c2433; }
+    .defs-close { font-size: 20px; color: #5b6472; }
+    .defs-list { display: grid; grid-template-columns: max-content 1fr; column-gap: 30px; row-gap: 10px; align-items: baseline; }
+    .defs-list .ds { font-size: 24px; font-weight: 600; white-space: nowrap; color: #1c2433; }
+    .defs-list .dd { font-size: 21px; line-height: 1.28; color: #3a4350; }
+    .defs-list .dd b { color: #1c2433; }
+
+    .tabstrip { display: flex; margin: 14px 0 4px; }
+    .tab { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+    .tab .tnum { display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid currentColor; }
+    .tab .tlabel { font-size: 21px; white-space: nowrap; }
+
+    .stage { flex: 1; position: relative; min-height: 0; margin-top: 12px; }
+    .page { position: absolute; inset: 0; display: none; gap: 14px; flex-direction: column; }
+    .page.active { display: flex; }
+
+    .panel { overflow: hidden; flex-shrink: 0; }
+    .panel svg { display: block; }
+    .phead { white-space: nowrap; font-size: 22px; color: #1c2433; padding: 10px 22px 0; }
+    .phead .dimtxt { color: #5b6472; font-weight: 400; }
+    .row { display: flex; gap: 14px; flex: 1; min-height: 0; }
+    .side { flex: 0 0 560px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+    .main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+    .main svg { width: 100%; height: 752px; }
+    .card { padding: 12px 20px 14px; font-size: 20px; line-height: 1.38; color: #3a4350; }
+    .card b { color: #1c2433; }
+    .card .ct { font-size: 22px; font-weight: 600; color: #1c2433; margin-bottom: 6px; }
+    .card ul { list-style: none; }
+    .card li { margin-top: 6px; padding-left: 18px; position: relative; }
+    .card li::before { content: '\25AA'; position: absolute; left: 0; color: #4a6fa5; }
+    .card.fill { flex: 1; min-height: 0; }
+    .stepcard .snum { font-size: 17px; font-weight: 700; letter-spacing: 0.5px; color: #4a6fa5; }
+    .stepcard .reason { font-size: 24px; font-weight: 600; line-height: 1.3; color: #1c2433; margin-top: 4px; min-height: 62px; }
+    .stepcard .why { font-size: 20px; line-height: 1.38; color: #3a4350; margin-top: 4px; min-height: 56px; }
+    .steprow { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+    .ctlrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; min-height: 36px; }
+    .ctlrow .pl { font-size: 18px; color: #5b6472; margin-right: 2px; }
+    .key { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 18px; color: #3a4350; }
+    .key .sw { flex-shrink: 0; width: 22px; height: 16px; border-radius: 3px; }
+
+    .btn { font: inherit; font-size: 19px; font-weight: 600; color: #1c2433; background: transparent;
+        border: 1px solid #5b6472; border-radius: 6px; padding: 5px 14px; cursor: pointer; white-space: nowrap; }
+    .btn .kk { font-weight: 500; font-size: 17px; color: #5b6472; }
+    .btn.nxt { border-color: #4a6fa5; color: #4a6fa5; }
+    .btn.bk { border-color: #858e99; color: #3a4350; }
+    .btn:disabled { opacity: 0.35; cursor: default; }
+    .btn.case { border-color: #d9dde3; color: #5b6472; font-size: 18px; padding: 4px 13px; }
+    .btn.case.on { border-color: #1c2433; color: #1c2433; background: rgba(28,36,51,0.048); }
+
+    /* SVG text classes: font only. Fill is always set inline by T(); no rule here sets fill, font-size by attribute, or text-anchor */
+    .t-h { font-size: 21px; font-weight: 600; }
+    .t-l { font-size: 19px; }
+    .t-s { font-size: 16px; }
+    .t-m { font-family: 'Menlo','Consolas',monospace; font-size: 16px; }
+    .t-mb { font-family: 'Menlo','Consolas',monospace; font-size: 18px; font-weight: 700; }
+    .t-v { font-family: 'Menlo','Consolas',monospace; font-size: 24px; font-weight: 700; }
+    .t-c { font-family: 'Menlo','Consolas',monospace; font-size: 17px; }
+    .t-st { font-size: 19px; font-weight: 700; }
+    [data-act] { cursor: pointer; }
+    svg text { white-space: pre; }
+    .mono { font-family: 'Menlo','Consolas','Courier New',monospace; font-size: 0.92em; }
+
+    .footer { display: flex; align-items: center; gap: 26px; padding-top: 12px; flex-shrink: 0; }
+    .progress { display: flex; gap: 9px; }
+    .pdot { width: 11px; height: 11px; border-radius: 50%; border: 2px solid #d9dde3; }
+    .pdot.on { background: #1c2433; border-color: #1c2433; }
+    .controls { font-size: 19px; color: #5b6472; flex: 1; }
+    .controls .k { border: 1px solid #d9dde3; border-radius: 6px; padding: 1px 8px; font-family: 'Menlo','Consolas',monospace; color: #5b6472; }
+    .segchip { font-size: 19px; color: #3a4350; border: 1px solid #b8640a; border-radius: 6px; padding: 4px 12px; white-space: nowrap; }
+    .segchip b { color: #b8640a; font-family: 'Menlo','Consolas',monospace; }
+
+    /* ======== VISUAL SYSTEM v2 (light) — copied from 40-switch-debouncer ========
+       surround #f6f6f4 · stage white · text #1c2433 · secondary #5b6472 · unfocused #858e99 (3.4:1) · hairline #d9dde3
+       accent (lecture-deck blue) #4a6fa5, emphasis #2f4f7f · configuration bits use the control amber #b8640a
+       no glows, shadows or gradients; 1.5 px structure, 2.5 px lit path; lit = accent stroke + 8-10% tint; unfocused = grey, not faded */
+    :root { --surround: #f6f6f4; --stage: #ffffff; --ink: #1c2433; --ink2: #5b6472; --mute: #858e99; --hair: #d9dde3;
+        --accent: #4a6fa5; --accent2: #2f4f7f; --cfg: #b8640a; --ok: #2e7d4f; }
+    .viewport-container { background: var(--stage); }
+    .design-surface { background: var(--stage); color: var(--ink); }
+    .anchor-sym { border: 1px solid var(--hair); background: none; border-radius: 6px; }
+    .titles h1 { font-weight: 600; } .titles h1 .sub { font-weight: 400; }
+    .page-count, .defs-btn { border-width: 1px; border-radius: 6px; font-weight: 500; }
+    .defs-card { border: 1px solid var(--hair); border-radius: 8px; }
+    .tabstrip { gap: 30px; border-bottom: 1px solid var(--hair); margin-bottom: 6px; }
+    .tab { border: none; border-bottom: 3px solid transparent; border-radius: 0; padding: 8px 2px 10px; background: none; color: var(--ink2); }
+    .tab .tnum { width: 30px; height: 30px; border-width: 1px; border-radius: 50%; font-size: 17px; font-weight: 600; }
+    .tab .tlabel { font-weight: 600; }
+    .tab.on { color: var(--accent2); border-bottom-color: var(--accent); background: none; }
+    .tab.on .tnum { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .panel { border: 1px solid var(--hair); border-radius: 6px; background: var(--stage); }
+    .phead { font-weight: 600; }
+</style>
+</head>
+</head>
+<body>
+<div class="viewport-container" id="viewportContainer">
+<div class="design-surface" id="designSurface">
+
+    <div class="topbar">
+        <div class="anchor-sym">
+            <svg viewBox="0 0 150 62" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="8" y="8" width="30" height="20" rx="2" stroke="#4a6fa5" stroke-width="1.5"/>
+                <rect x="112" y="34" width="30" height="20" rx="2" stroke="#4a6fa5" stroke-width="1.5"/>
+                <path d="M38 18 H60 V44 H112" stroke="#4a6fa5" stroke-width="2"/>
+                <rect x="55" y="13" width="10" height="10" fill="rgba(74,111,165,0.15)" stroke="#4a6fa5" stroke-width="1.2"/>
+                <rect x="55" y="39" width="10" height="10" fill="rgba(74,111,165,0.15)" stroke="#4a6fa5" stroke-width="1.2"/>
+                <path d="M75 4 V58 M20 54 H48 M88 8 H140" stroke="#bcc3cc" stroke-width="1"/>
+            </svg>
+        </div>
+        <div class="titles">
+            <h1>FPGA Routing and Tool Flow</h1>
+            <div class="subtitle">Logic elements are only part of the chip. Wiring, pins, clocks and built-in blocks fill the rest, and Vivado sets every one of them from your Verilog.</div>
+        </div>
+        <button class="defs-btn" id="defsBtn"><span>Definitions</span><span class="k">D</span></button>
+        <div class="page-count">Beat <b id="pcNum">1</b> / 6</div>
+    </div>
+
+    <div class="tabstrip" id="tabstrip">
+        <div class="tab" data-page="1"><div class="tnum">1</div><div class="tlabel">The Whole Chip</div></div>
+        <div class="tab" data-page="2"><div class="tnum">2</div><div class="tlabel">Programmable Wiring</div></div>
+        <div class="tab" data-page="3"><div class="tnum">3</div><div class="tlabel">Configuration</div></div>
+        <div class="tab" data-page="4"><div class="tnum">4</div><div class="tlabel">I/O and Clocks</div></div>
+        <div class="tab" data-page="5"><div class="tnum">5</div><div class="tlabel">Hard Blocks</div></div>
+        <div class="tab" data-page="6"><div class="tnum">6</div><div class="tlabel">Verilog to Bitstream</div></div>
+    </div>
+
+    <div class="stage" id="stage">
+        <!-- one page per beat; the scaffold is filled in by buildPages() -->
+    </div>
+
+    <div class="footer">
+        <div class="progress"><div class="pdot" data-dot="1"></div><div class="pdot" data-dot="2"></div><div class="pdot" data-dot="3"></div><div class="pdot" data-dot="4"></div><div class="pdot" data-dot="5"></div><div class="pdot" data-dot="6"></div></div>
+        <div class="controls"><span class="k">1</span>&ndash;<span class="k">6</span> beats &nbsp; <span class="k">Space</span> next &nbsp; <span class="k">&uarr;</span> back &nbsp; <span class="k">R</span> reset &nbsp; <span class="k">[</span> <span class="k">]</span> segments &nbsp; click anything with a value</div>
+        <div class="segchip" id="segchip"></div>
+    </div>
+
+    <div class="defs" id="defs">
+        <div class="defs-card">
+            <div class="defs-head"><div class="defs-title">Definitions</div><div class="defs-close">D or Esc to close</div></div>
+            <div class="defs-list">
+                <div class="ds">Routing</div><div class="dd">The programmable wiring between logic elements: channels of wire segments joined by <b>switch boxes</b>, each switch set by a configuration bit.</div>
+                <div class="ds">Configuration</div><div class="dd">Loading the bitstream into the FPGA’s SRAM configuration memory. SRAM forgets at power-off, so the FPGA reloads at every power-up, from flash or from a computer.</div>
+                <div class="ds">I/O block</div><div class="dd">The circuit between a pin and the logic: input and output buffers, an output enable, and a selectable voltage standard such as LVCMOS33.</div>
+                <div class="ds">Clock network</div><div class="dd">Dedicated, balanced wiring that delivers a clock to every flip-flop at nearly the same time, keeping clock skew small.</div>
+                <div class="ds">Hard block</div><div class="dd">A fixed circuit built into the chip for a job LUTs do badly: block RAM, DSP multipliers, clock managers.</div>
+                <div class="ds">Slack</div><div class="dd">Clock period minus the delay of a path. Positive slack on every path means the design meets timing.</div>
+            </div>
+        </div>
+    </div>
+
+</div>
+</div>
+
+<script>
+    // ============ RESPONSIVE SCALING ============
+    const DESIGN_WIDTH = 1920, DESIGN_HEIGHT = 1080;
+    function autoResize() {
+        const container = document.getElementById('viewportContainer'), surface = document.getElementById('designSurface');
+        const vw = window.innerWidth, vh = window.innerHeight;
+        let cw, ch;
+        if (vw / vh > 16 / 9) { ch = vh; cw = ch * 16 / 9; } else { cw = vw; ch = cw * 9 / 16; }
+        container.style.width = cw + 'px'; container.style.height = ch + 'px';
+        surface.style.transform = `scale(${cw / DESIGN_WIDTH})`;
+    }
+    autoResize();
+    let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(autoResize, 50); });
+    const $ = (id) => document.getElementById(id);
+    const SVGNS = 'http://www.w3.org/2000/svg';
+
+    // ============ THE MODEL ============
+    // Board facts (Basys 3 = Xilinx Artix-7 XC7A35T, CPG236 package): see BRIEF.md, flagged for a check against the datasheet
+    const CHIP = { luts: 20800, ffs: 41600, bram: 50, bramBits: 36864, dsp: 90, cmt: 5, io: 106, bufg: 32 };
+    // Illustrative delays (labeled as such on screen): one switch-box hop 0.4 ns, one LUT 0.1 ns, t_co 0.5 ns, t_su 0.1 ns
+    const DLY = { hop: 0.4, lut: 0.1, tco: 0.5, tsu: 0.1, period: 10 };
+    const f1 = (x) => x.toFixed(1), f2 = (x) => x.toFixed(2);
+    const commas = (n) => n.toLocaleString('en-US');
+
+    // ============ STEPS (headline + one short line) ============
+    const STEPS = {
+        1: [
+            { h: 'An FPGA is more than a grid of logic elements.', w: 'Six kinds of hardware share the chip.' },
+            { h: 'Logic elements: the LUT + flip-flop blocks from Part 1.', w: 'Your board’s chip has 20,800 LUTs.' },
+            { h: 'Programmable routing runs between every tile.', w: 'Most of the chip’s area is wiring and switches.' },
+            { h: 'I/O blocks ring the edge and connect the pins.', w: 'Every switch, LED and button on the board lands on one.' },
+            { h: 'A dedicated clock network reaches every flip-flop.', w: 'It is separate from the ordinary routing.' },
+            { h: 'Hard blocks: memory and multipliers built in silicon.', w: 'Block RAM and DSP columns sit among the logic.' },
+        ],
+        2: [
+            { h: 'A switch point: one transistor, one configuration bit.', w: 'Click the bit to connect or disconnect the two wires.' },
+            { h: 'A switch box lets a signal turn or go straight.', w: 'Six switch points, six bits. Click them.' },
+            { h: 'Route a signal to a nearby logic element.', w: 'It passes through two switch boxes.' },
+            { h: 'Place the destination far away, and the route gets longer.', w: 'Each switch box adds delay. Wiring dominates.' },
+        ],
+        3: [
+            { h: 'Configuration bits are SRAM: power off, and they are gone.', w: 'An unconfigured FPGA does nothing.' },
+            { h: 'At power-up, the FPGA reads its bitstream from flash.', w: 'The bits shift in, one after another.' },
+            { h: 'Once every bit is loaded, the design runs.', w: 'Every LUT, mux bit and switch is set.' },
+            { h: 'In lab, Vivado writes the same bits over USB.', w: 'Unplug the board and they are gone, unless you program the flash.' },
+        ],
+        4: [
+            { h: 'Every pin has an I/O block between it and the logic.', w: 'Configuration bits set its direction and voltage.' },
+            { h: 'An input: the switch drives the pin, and the buffer drives the logic.', w: 'Only one thing may drive a pin, so the output lets go.' },
+            { h: 'An output: the logic drives the LED through the output buffer.', w: 'Output enable is on. Click the logic value.' },
+            { h: 'Send the clock over ordinary routing, and it arrives at different times.', w: 'That difference is clock skew.' },
+            { h: 'The dedicated clock tree gives every path the same length.', w: 'Every flip-flop sees the edge at nearly the same time.' },
+        ],
+        5: [
+            { h: 'A DSP block: a multiply-accumulate (MAC) unit in silicon.', w: 'From LUTs, one multiply would take hundreds of them.' },
+            { h: 'Block RAM: 36,864 bits of memory in one block.', w: 'From flip-flops, that would use almost all of them.' },
+            { h: 'A clock manager makes new clock frequencies.', w: 'It starts from the board’s 100 MHz oscillator.' },
+            { h: 'Hard blocks do the jobs LUTs do badly.', w: 'The tools use them when your Verilog calls for them.' },
+        ],
+        6: [
+            { h: 'Start from Verilog: the 1 1 0 detector from Part 1.', w: 'The .xdc file says which pins the ports use.' },
+            { h: 'Synthesis turns the code into LUTs and flip-flops.', w: 'Run Synthesis in Vivado.' },
+            { h: 'Placement picks a tile for each logic element.', w: 'Run Implementation does placement and routing.' },
+            { h: 'Routing connects them through switch boxes.', w: 'Every net becomes a set of switch bits.' },
+            { h: 'Timing analysis checks the slowest path against the clock.', w: 'Positive slack means the design meets timing.' },
+            { h: 'Generate Bitstream, then Program Device.', w: 'Every bit from every step goes into one file.' },
+        ],
+    };
+
+    // ============ NARRATION SEGMENTS ============
+    const SEGS = [
+        { id: 's01', b: 1, k: 0, name: 'The whole chip' },
+        { id: 's02', b: 2, k: 0, name: 'Switch points and switch boxes' },
+        { id: 's03', b: 2, k: 2, name: 'Routing a signal' },
+        { id: 's04', b: 3, k: 0, name: 'Loading the configuration' },
+        { id: 's05', b: 4, k: 0, name: 'I/O blocks' },
+        { id: 's06', b: 4, k: 3, name: 'The clock network' },
+        { id: 's07', b: 5, k: 0, name: 'Hard blocks' },
+        { id: 's08', b: 6, k: 0, name: 'From Verilog to bitstream' },
+    ];
+    const segOf = (b, k) => { let s = null; for (const g of SEGS) if (g.b < b || (g.b === b && g.k <= k)) s = g; return s; };
+
+    // ============ STATE ============
+    const NPAGES = 6;
+    let page = 1;
+    const st = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+    let S = {};
+    function defaults() { S = { sp: 1, drv: 1, sb: { WE: 1, NS: 0, WN: 0, WS: 0, EN: 0, ES: 0 }, sw: 1, logic: 1 }; }
+    defaults();
+    const INIT = {
+        1: STEPS[1].map(() => () => {}),
+        2: [() => { S.sp = 1; S.drv = 1; }, () => { S.sb = { WE: 1, NS: 0, WN: 0, WS: 0, EN: 0, ES: 0 }; }, () => {}, () => {}],
+        3: STEPS[3].map(() => () => {}),
+        4: [() => {}, () => { S.sw = 1; }, () => { S.logic = 1; }, () => {}, () => {}],
+        5: STEPS[5].map(() => () => {}),
+        6: STEPS[6].map(() => () => {}),
+    };
+
+    // ============ DRAWING HELPERS ============
+    const C = { ink: '#1c2433', ink2: '#5b6472', mute: '#858e99', ms: '#bcc3cc', hair: '#d9dde3', acc: '#4a6fa5', acc2: '#2f4f7f',
+                tint: 'rgba(74,111,165,0.10)', cfg: '#b8640a', cfgT: 'rgba(184,100,10,0.10)', ok: '#2e7d4f', code: '#f3f5f8' };
+    const strokeOf = (m) => m === 'lit' ? C.acc : m === 'dim' ? C.ms : C.ink2;
+    const swOf = (m) => m === 'lit' ? 2.5 : 1.5;
+    const textOf = (m) => m === 'dim' ? C.mute : C.ink;
+    function el(tag, attrs, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+    function T(g, x, y, s, cls, m = 'n', attrs = {}) {
+        const { fill, ...rest } = attrs; const t = el('text', { x, y, class: cls, ...rest }, g);
+        t.style.fill = fill || textOf(m); if (/[<&]/.test(s)) t.innerHTML = s; else t.textContent = s; return t;
+    }
+    const pts = (p) => p.map(q => q.join(',')).join(' ');
+    function wire(g, p, m, extra = {}) { return el('polyline', { points: pts(p), fill: 'none', stroke: strokeOf(m), 'stroke-width': swOf(m), 'stroke-linejoin': 'round', 'stroke-linecap': 'round', ...extra }, g); }
+    function box(g, x, y, w, h, m, extra = {}) { return el('rect', { x, y, width: w, height: h, rx: 4, fill: m === 'lit' ? C.tint : '#fff', stroke: strokeOf(m), 'stroke-width': swOf(m), ...extra }, g); }
+    function jdot(g, x, y, m) { el('circle', { cx: x, cy: y, r: 4.5, fill: strokeOf(m) }, g); }
+    function arrowHead(g, x, y, dx, dy, m, L = 16, W = 13) {
+        const n = Math.hypot(dx, dy), ux = dx / n, uy = dy / n;
+        el('path', { d: `M${x},${y} L${x - ux * L - uy * W / 2},${y - uy * L + ux * W / 2} L${x - ux * L + uy * W / 2},${y - uy * L - ux * W / 2} Z`, fill: strokeOf(m) }, g);
+    }
+    // a mux: left edge x, from yT to yB; right edge inset at top and bottom; returns geometry
+    function mux(g, x, yT, yB, w, inset, m, extra = {}) {
+        el('path', { 'data-mux': 1, d: `M${x},${yT} L${x + w},${yT + inset} L${x + w},${yB - inset} L${x},${yB} Z`, fill: m === 'lit' ? C.tint : '#fff', stroke: strokeOf(m), 'stroke-width': swOf(m), 'stroke-linejoin': 'round', ...extra }, g);
+        return { out: [x + w, (yT + yB) / 2], bot: (xx) => yB - (xx - x) / w * inset };
+    }
+    // a configuration bit cell; v = 0 | 1 | '' (empty) | '–' (never read)
+    function cell(g, x, y, s, v, m, extra = {}) {
+        const lit = m === 'lit', dim = m === 'dim';
+        const g2 = el('g', extra, g);
+        el('rect', { x, y, width: s, height: s, rx: 3, fill: lit ? C.tint : (v === 1 && !dim ? C.cfgT : '#fff'), stroke: lit ? C.acc : dim ? C.ms : C.cfg, 'stroke-width': lit ? 2.5 : 1.2 }, g2);
+        if (v !== '') T(g2, x + s / 2, y + s / 2 + 1, String(v), s >= 26 ? 't-mb' : 't-m', dim ? 'dim' : 'n', { 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: dim ? C.mute : v === 1 ? C.ink : C.ink2 });
+        return g2;
+    }
+    function inBox(g, x, y, w, h, label, v, act, m) {
+        const g2 = el('g', act ? { 'data-act': act, 'data-fit': 1 } : { 'data-fit': 1 }, g);
+        box(g2, x, y, w, h, m === 'lit' ? 'lit' : m);
+        T(g2, x + w / 2, y + h / 2 + 1, `${label} = ${v}`, 't-mb', m, { 'text-anchor': 'middle', 'dominant-baseline': 'central' });
+        return g2;
+    }
+    function outBox(g, x, y, w, h, label, v, m, cls = 't-v') {
+        g = el('g', { 'data-fit': 1 }, g);
+        box(g, x, y, w, h, m);
+        T(g, x + w / 2, y + h / 2 + 1, `${label} = ${v}`, cls, m, { 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: m === 'dim' ? C.mute : m === 'lit' ? C.acc2 : C.ink });
+    }
+    function ffBox(g, x, y, w, h, dY, cY, m) {   // D flip-flop: D and Q at dY, clock wedge at cY
+        box(g, x, y, w, h, m);
+        T(g, x + 8, dY + 6, 'D', 't-s', m); T(g, x + w - 8, dY + 6, 'Q', 't-s', m, { 'text-anchor': 'end' });
+        el('path', { d: `M${x},${cY - 9} L${x + 12},${cY} L${x},${cY + 9}`, fill: 'none', stroke: strokeOf(m), 'stroke-width': 1.5 }, g);
+    }
+
+    // ============ PAGE SCAFFOLD ============
+    const HEADS = {
+        1: 'Inside the chip <span class="dimtxt">&mdash; the same plan as the Artix-7 on your Basys 3 (not to scale)</span>',
+        2: 'Programmable wiring <span class="dimtxt">&mdash; amber cells are configuration bits</span>',
+        3: 'Configuration memory <span class="dimtxt">&mdash; every bit from Part 1 lives here</span>',
+        4: 'I/O blocks and the clock network <span class="dimtxt">&mdash; pins and the clock are special</span>',
+        5: 'Hard blocks <span class="dimtxt">&mdash; fixed circuits for jobs LUTs do badly</span>',
+        6: 'From Verilog to bitstream <span class="dimtxt">&mdash; the Vivado steps you click in lab</span>',
+    };
+    const NOTES = {
+        1: `<div class="ct">Not to scale</div><ul><li>A real chip has thousands of tiles; this map shows the plan, not the count.</li><li>Block RAM and DSP blocks come in columns, as on the Artix-7.</li><li>Configuration bits are everywhere, so they are not drawn here: see beat 3.</li><li>On your board\u2019s chip, each LUT is a 6-input LUT that can split into two 5-input LUTs, and it comes with two flip-flops.</li></ul>`,
+        2: `<div class="ct">Why wiring matters</div><ul><li>A signal crosses many switch boxes between logic elements.</li><li>Each one adds resistance and capacitance, so delay.</li><li>Delays here are <b>illustrative</b>: 0.4 ns per switch box, 0.1 ns per LUT.</li></ul>`,
+        3: `<div class="ct">On your board</div><ul><li>The XC7A35T needs about 17.5 million configuration bits.</li><li>The Basys 3 keeps a copy in a flash chip next to the FPGA.</li><li>A jumper picks where it loads from at power-up.</li></ul>`,
+        4: `<div class="ct">Two kinds of special wiring</div><ul><li><b>I/O blocks</b> sit between the pins and the logic.</li><li><b>Clock tree</b>: buffered, balanced wiring used only for clocks.</li><li>Clock delays here are <b>illustrative</b>.</li></ul>`,
+        5: `<div class="ct">On your board’s chip</div><ul><li>90 DSP blocks.</li><li>50 block RAMs of 36,864 bits each.</li><li>5 clock managers.</li></ul>`,
+        6: `<div class="ct">The Vivado buttons</div><ul><li><b>Run Synthesis</b>: Verilog to LUTs and flip-flops.</li><li><b>Run Implementation</b>: placement, routing, timing.</li><li><b>Generate Bitstream</b>, then <b>Program Device</b>.</li></ul>`,
+    };
+    function buildPages() {
+        const stage = $('stage');
+        for (let b = 1; b <= NPAGES; b++) {
+            const p = document.createElement('div'); p.className = 'page'; p.id = 'p' + b;
+            p.innerHTML = `<div class="row">
+                <div class="panel main"><div class="phead">${HEADS[b]}</div><svg id="d${b}" viewBox="0 0 1230 752"></svg></div>
+                <div class="side">
+                    <div class="panel card stepcard">
+                        <div class="snum" id="snum${b}"></div>
+                        <div class="reason" id="reason${b}"></div>
+                        <div class="why" id="why${b}"></div>
+                        <div class="steprow">
+                            <button class="btn bk" id="bk${b}">&#9664; back <span class="kk">&uarr;</span></button>
+                            <button class="btn nxt" id="nxt${b}">next <span class="kk">Space</span></button>
+                            <button class="btn" data-reset>&#8634; <span class="kk">R</span></button>
+                        </div>
+                    </div>
+                    <div class="panel card fill">${NOTES[b]}</div>
+                </div></div>`;
+            stage.appendChild(p);
+            p.querySelector('svg').addEventListener('click', (e) => { const a = e.target.closest('[data-act]'); if (a) act(a.getAttribute('data-act')); });
+        }
+    }
+    const dimT = (m) => m === 'dim' ? C.mute : C.ink2;   // secondary text color for a mode
+
+    // ============ BEAT 1: the whole chip ============
+    const COLT = ['L', 'L', 'R', 'L', 'L', 'D', 'L', 'L', 'R', 'L'];
+    const colX = (i) => 90 + 78 * i;
+    const INV = [
+        { k: 1, a: 'LUTs (6-input)', v: commas(CHIP.luts) }, { k: 1, a: 'flip-flops', v: commas(CHIP.ffs) },
+        { k: 2, a: 'routing', v: 'most of the area' },
+        { k: 3, a: 'I/O pins (this package)', v: String(CHIP.io) },
+        { k: 4, a: 'global clock buffers', v: String(CHIP.bufg) },
+        { k: 5, a: 'block RAMs (36 Kb)', v: String(CHIP.bram) }, { k: 5, a: 'DSP blocks', v: String(CHIP.dsp) }, { k: 5, a: 'clock managers', v: String(CHIP.cmt) },
+    ];
+    function paint1() {
+        const svg = $('d1'); svg.innerHTML = ''; const k = st[1];
+        const m = (want) => k === 0 ? 'n' : k === want ? 'lit' : 'dim';
+        box(svg, 30, 16, 852, 714, 'n', { rx: 8 });
+        // routing channels
+        const mR = m(2), rc = mR === 'lit' ? C.acc : mR === 'dim' ? C.hair : '#c3c9d1', rw = mR === 'lit' ? 2 : 1;
+        for (let i = 0; i <= 10; i++) el('line', { x1: colX(i) - 9, y1: 58, x2: colX(i) - 9, y2: 702, stroke: rc, 'stroke-width': rw, 'data-route1': 1 }, svg);
+        for (let r = 0; r <= 10; r++) el('line', { x1: 74, y1: 62 + 64 * r, x2: 858, y2: 62 + 64 * r, stroke: rc, 'stroke-width': rw }, svg);
+        // clock network: a spine and ribs
+        const mC = m(4), cc = mC === 'lit' ? C.st : mC === 'dim' ? C.hair : '#b7a8d6', cw = mC === 'lit' ? 3 : 1.5;
+        el('line', { x1: 467, y1: 30, x2: 467, y2: 702, stroke: cc, 'stroke-width': cw }, svg);
+        for (let r = 1; r <= 9; r += 2) el('line', { x1: 86, y1: 62 + 64 * r, x2: 850, y2: 62 + 64 * r, stroke: cc, 'stroke-width': cw, 'stroke-dasharray': mC === 'lit' ? '' : '6 4' }, svg);
+        // tiles
+        COLT.forEach((t, i) => {
+            if (t === 'L') for (let r = 0; r < 10; r++) {
+                const mm = m(1); box(svg, colX(i), 70 + 64 * r, 60, 48, mm, { rx: 3, 'data-tile1': 'L' });
+                if (r % 3 === 0) T(svg, colX(i) + 30, 70 + 64 * r + 30, 'LE', 't-s', mm, { 'text-anchor': 'middle', fill: mm === 'lit' ? C.acc2 : dimT(mm) });
+            } else for (let r = 0; r < 5; r++) {
+                const mm = m(5); box(svg, colX(i), 70 + 128 * r, 60, 112, mm, { rx: 3, 'data-tile1': t });
+                T(svg, colX(i) + 30, 70 + 128 * r + 62, t === 'R' ? 'RAM' : 'DSP', 't-s', mm, { 'text-anchor': 'middle', fill: mm === 'lit' ? C.acc2 : dimT(mm) });
+            }
+        });
+        // I/O ring
+        const mI = m(3);
+        for (let x = 60; x <= 850; x += 40) { box(svg, x - 7, 20, 14, 14, mI, { rx: 2 }); box(svg, x - 7, 712, 14, 14, mI, { rx: 2 }); }
+        for (let y = 60; y <= 700; y += 40) { box(svg, 34, y - 7, 14, 14, mI, { rx: 2 }); box(svg, 864, y - 7, 14, 14, mI, { rx: 2 }); }
+        // inventory
+        T(svg, 912, 60, 'On your Basys 3 board', 't-h', 'n');
+        T(svg, 912, 88, 'Xilinx Artix-7 XC7A35T', 't-s', 'n', { fill: C.ink2 });
+        el('line', { x1: 912, y1: 104, x2: 1215, y2: 104, stroke: C.ink2, 'stroke-width': 1 }, svg);
+        INV.forEach((r, i) => {
+            const y = 142 + 46 * i, mm = k === 0 ? 'n' : k === r.k ? 'lit' : 'dim';
+            if (mm === 'lit') el('rect', { x: 906, y: y - 28, width: 312, height: 40, fill: C.tint }, svg);
+            T(svg, 912, y, r.a, 't-l', mm);
+            T(svg, 1212, y, r.v, 't-mb', mm, { 'text-anchor': 'end', fill: mm === 'lit' ? C.acc2 : mm === 'dim' ? C.mute : C.ink });
+        });
+        const legend = [['logic elements', 1], ['routing', 2], ['I/O blocks', 3], ['clock network', 4], ['hard blocks', 5]];
+        T(svg, 912, 560, 'The map shows', 't-s', 'n', { fill: C.ink2 });
+        legend.forEach(([s, kk], i) => T(svg, 912 + (i % 2) * 150, 590 + Math.floor(i / 2) * 28, (k === kk ? '▶ ' : '') + s, 't-s', k === 0 || k === kk ? 'n' : 'dim', { fill: k === kk ? C.acc2 : k === 0 ? C.ink : C.mute }));
+    }
+
+    // ============ BEAT 2: programmable wiring ============
+    // the switch box: four stubs; six possible connections, each one configuration bit
+    const SBC = { x: 500, y: 330, r: 80 };
+    const PORT = { W: [SBC.x - SBC.r, SBC.y], E: [SBC.x + SBC.r, SBC.y], N: [SBC.x, SBC.y - SBC.r], S: [SBC.x, SBC.y + SBC.r] };
+    const CONN = ['WE', 'NS', 'WN', 'WS', 'EN', 'ES'];
+    function reached(bits) {   // which stubs the signal entering at W reaches
+        const on = new Set(['W']); let grew = true;
+        while (grew) { grew = false; for (const c of CONN) if (bits[c]) { const [a, b] = c.split(''); if (on.has(a) !== on.has(b)) { on.add(a); on.add(b); grew = true; } } }
+        return on;
+    }
+    // the routing grid (beats 2 and 6 share it)
+    function grid(o) {   // o: { x0, y0, cols, rows, tw, th, px, py }
+        const g = { ...o };
+        g.tile = (i, j) => [o.x0 + o.px * i, o.y0 + o.py * j];
+        g.cv = (i) => o.x0 + o.px * i - (o.px - o.tw) / 2;    // vertical channel left of column i
+        g.ch = (j) => o.y0 + o.py * j - (o.py - o.th) / 2;    // horizontal channel above row j
+        return g;
+    }
+    // a route from tile A's output (right edge) to tile B's input (left edge), on track t of the channel above A's row
+    function routePts(g, A, B, t = 0, inOff = 0) {
+        const [ax, ay] = g.tile(A[0], A[1]), [bx, by] = g.tile(B[0], B[1]);
+        const ya = ay + g.th / 2, yb = by + g.th / 2 + inOff, xo = g.cv(A[0] + 1) + t * 6, xi = g.cv(B[0]) - t * 6, yc = g.ch(A[1]) + t * 6;
+        const p = [[ax + g.tw, ya], [xo, ya], [xo, yc], [xi, yc], [xi, yb], [bx, yb]];
+        const hops = Math.abs(B[0] - (A[0] + 1)) + 1 + (B[1] !== A[1] ? Math.abs(B[1] - A[1]) : 0);
+        return { p, hops };
+    }
+    const G2 = grid({ x0: 120, y0: 120, cols: 5, rows: 3, tw: 90, th: 64, px: 190, py: 170 });
+    const R2 = { 2: { src: [0, 1], dst: [2, 1] }, 3: { src: [0, 1], dst: [4, 0] } };
+    function sbBoxes(g, pts) {   // switch boxes the route passes: channel intersections on its path
+        const out = [];
+        for (let i = 0; i <= g.cols; i++) for (let j = 0; j <= g.rows; j++) {
+            const x = g.cv(i), y = g.ch(j);
+            for (let s = 0; s < pts.length - 1; s++) { const [a, b] = [pts[s], pts[s + 1]];
+                if (Math.min(a[0], b[0]) - 7 <= x && x <= Math.max(a[0], b[0]) + 7 && Math.min(a[1], b[1]) - 7 <= y && y <= Math.max(a[1], b[1]) + 7) { out.push([i, j]); break; } }
+        }
+        return out;
+    }
+    function drawGrid(svg, g, mode, litTiles = {}, labels = {}) {
+        for (let i = 0; i <= g.cols; i++) el('line', { x1: g.cv(i), y1: g.ch(0) - 8, x2: g.cv(i), y2: g.ch(g.rows) + 8, stroke: mode === 'dim' ? C.hair : '#c3c9d1', 'stroke-width': 1 }, svg);
+        for (let j = 0; j <= g.rows; j++) el('line', { x1: g.cv(0) - 8, y1: g.ch(j), x2: g.cv(g.cols) + 8, y2: g.ch(j), stroke: mode === 'dim' ? C.hair : '#c3c9d1', 'stroke-width': 1 }, svg);
+        for (let i = 0; i <= g.cols; i++) for (let j = 0; j <= g.rows; j++) el('rect', { x: g.cv(i) - 6, y: g.ch(j) - 6, width: 12, height: 12, fill: '#fff', stroke: mode === 'dim' ? C.hair : '#aab2bd', 'stroke-width': 1, 'data-sb': `${i},${j}` }, svg);
+        for (let i = 0; i < g.cols; i++) for (let j = 0; j < g.rows; j++) {
+            const [x, y] = g.tile(i, j), key = `${i},${j}`, mm = litTiles[key] || mode;
+            box(svg, x, y, g.tw, g.th, mm, { 'data-tile': key });
+            T(svg, x + g.tw / 2, y + g.th / 2 + 6, labels[key] || 'LE', labels[key] ? 't-mb' : 't-s', mm, { 'text-anchor': 'middle', fill: mm === 'lit' ? C.acc2 : dimT(mm) });
+        }
+    }
+    function litSB(svg, list) { for (const [i, j] of list) { const r = svg.querySelector(`[data-sb="${i},${j}"]`); r.setAttribute('stroke', C.acc); r.setAttribute('stroke-width', 2.5); r.setAttribute('fill', C.tint); r.setAttribute('data-sblit', 1); } }
+    function delayBar(svg, x, y, w, parts, total, scaleNs, title) {
+        T(svg, x, y - 14, title, 't-s', 'n', { fill: C.ink2 });
+        let cx = x;
+        for (const p of parts) { const pw = p.ns / scaleNs * w; el('rect', { x: cx, y, width: pw, height: 34, fill: p.fill, stroke: p.stroke, 'stroke-width': 1 }, svg); if (pw > 70) T(svg, cx + pw / 2, y + 23, `${p.name} ${f1(p.ns)}`, 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink }); else T(svg, cx, y + 56, `${p.name} ${f1(p.ns)}`, 't-s', 'n', { fill: C.ink2 }); cx += pw; }
+        T(svg, cx + 12, y + 23, `${f1(total)} ns`, 't-mb', 'n');
+    }
+    function paint2() {
+        const svg = $('d2'); svg.innerHTML = ''; const k = st[2];
+        if (k === 0) {
+            const on = S.sp === 1, v = S.drv;
+            const g = el('g', { 'data-act': 'drv' }, svg); inBox(g, 40, 300, 150, 60, 'in', v, null, 'n');
+            T(svg, 115, 290, 'from a logic element', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+            wire(svg, [[190, 330], [470, 330]], 'lit');
+            box(svg, 470, 296, 120, 68, on ? 'lit' : 'n');
+            // a pass transistor: channel, gate bar, gate lead
+            el('line', { x1: 470, y1: 330, x2: 500, y2: 330, stroke: C.acc, 'stroke-width': 2.5 }, svg);
+            el('line', { x1: 560, y1: 330, x2: 590, y2: 330, stroke: on ? C.acc : C.ink2, 'stroke-width': on ? 2.5 : 1.5 }, svg);
+            el('line', { x1: 500, y1: 330, x2: 500, y2: 344, stroke: C.ink2, 'stroke-width': 1.5 }, svg);
+            el('line', { x1: 560, y1: 330, x2: 560, y2: 344, stroke: C.ink2, 'stroke-width': 1.5 }, svg);
+            el('line', { x1: 500, y1: 344, x2: 560, y2: 344, stroke: on ? C.acc : C.ink2, 'stroke-width': on ? 3 : 1.5, 'stroke-dasharray': on ? '' : '5 4' }, svg);
+            el('line', { x1: 500, y1: 352, x2: 560, y2: 352, stroke: C.ink2, 'stroke-width': 2 }, svg);
+            wire(svg, [[530, 352], [530, 430]], 'n');
+            cell(svg, 512, 430, 36, S.sp, 'n', { 'data-act': 'sp' });
+            T(svg, 560, 455, 'configuration bit', 't-s', 'n', { fill: C.cfg });
+            wire(svg, [[590, 330], [880, 330]], on ? 'lit' : 'n');
+            outBox(svg, 880, 300, 220, 60, 'out', on ? v : '?', on ? 'lit' : 'n', 't-mb');
+            T(svg, 990, 290, 'to another logic element', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+            T(svg, 530, 250, on ? 'bit = 1: transistor on, wires connected' : 'bit = 0: transistor off, wires apart', 't-l', 'n', { 'text-anchor': 'middle', fill: on ? C.acc2 : C.ink2 });
+            T(svg, 615, 600, 'Real FPGAs use pass transistors or small muxes; either way, one bit per choice.', 't-l', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+            return;
+        }
+        if (k === 1) {
+            const R = reached(S.sb);
+            el('rect', { x: SBC.x - SBC.r, y: SBC.y - SBC.r, width: 2 * SBC.r, height: 2 * SBC.r, rx: 6, fill: '#fff', stroke: C.ink2, 'stroke-width': 1.5 }, svg);
+            T(svg, SBC.x + SBC.r + 14, SBC.y - SBC.r - 12, 'switch box', 't-h', 'n');
+            const stub = { W: [[200, SBC.y], PORT.W], E: [PORT.E, [800, SBC.y]], N: [[SBC.x, 140], PORT.N], S: [PORT.S, [SBC.x, 560]] };
+            for (const d in stub) wire(svg, stub[d], R.has(d) ? 'lit' : 'n', { 'data-stub': d });
+            for (const c of CONN) {
+                const [a, b] = c.split(''), [p, q] = [PORT[a], PORT[b]], onc = S.sb[c] === 1, lit = onc && R.has(a);
+                const d = a + b === 'WE' || a + b === 'NS' ? `M${p[0]},${p[1]} L${q[0]},${q[1]}` : `M${p[0]},${p[1]} Q${SBC.x},${SBC.y} ${q[0]},${q[1]}`;
+                el('path', { d, fill: 'none', stroke: lit ? C.acc : onc ? C.ink2 : C.hair, 'stroke-width': lit ? 2.5 : onc ? 1.5 : 1.2, 'stroke-dasharray': onc ? '' : '5 4', 'data-conn': c }, svg);
+            }
+            T(svg, 190, SBC.y + 6, 'W', 't-h', 'n', { 'text-anchor': 'end' }); T(svg, 812, SBC.y + 6, 'E', 't-h', 'n');
+            T(svg, SBC.x, 128, 'N', 't-h', 'n', { 'text-anchor': 'middle' }); T(svg, SBC.x, 588, 'S', 't-h', 'n', { 'text-anchor': 'middle' });
+            T(svg, 200, SBC.y - 14, 'signal in', 't-s', 'n', { fill: C.acc2 });
+            T(svg, 880, 150, 'configuration bits', 't-h', 'n');
+            CONN.forEach((c, i) => { const y = 180 + 54 * i; cell(svg, 880, y, 34, S.sb[c], 'n', { 'data-act': 'sb:' + c }); T(svg, 930, y + 24, `${c[0]} ↔ ${c[1]}`, 't-l', 'n'); });
+            const outs = ['N', 'E', 'S'].filter(d => R.has(d));
+            T(svg, 500, 650, outs.length ? `The signal reaches ${outs.join(', ')}.` : 'The signal goes nowhere.', 't-l', 'n', { 'text-anchor': 'middle', fill: outs.length ? C.acc2 : C.ink2 });
+            return;
+        }
+        const r = R2[k], route = routePts(G2, r.src, r.dst), sbs = sbBoxes(G2, route.p);
+        drawGrid(svg, G2, 'n', { [r.src.join(',')]: 'lit', [r.dst.join(',')]: 'lit' }, { [r.src.join(',')]: 'from', [r.dst.join(',')]: 'to' });
+        wire(svg, route.p, 'lit', { 'data-route': k }); litSB(svg, sbs);
+        const wireNs = sbs.length * DLY.hop;
+        T(svg, 120, 40, `${sbs.length} switch boxes on this route`, 't-h', 'n', { fill: C.acc2 });
+        delayBar(svg, 120, 640, 760, [{ name: 'LUT', ns: DLY.lut, fill: 'rgba(184,100,10,0.25)', stroke: C.cfg }, { name: 'wiring', ns: wireNs, fill: C.tint, stroke: C.acc }],
+            DLY.lut + wireNs, 2.0, `delay from one LUT to the next (illustrative): wiring is ${Math.round(100 * wireNs / (wireNs + DLY.lut))}%`);
+    }
+
+    // ============ BEAT 3: configuration ============
+    const CFG = { cols: 16, rows: 9, x: 330, y: 150, p: 32, s: 26 };
+    const NCFG = CFG.cols * CFG.rows;
+    const cfgBits = (() => { let s = 7, out = []; for (let i = 0; i < NCFG; i++) { s = (s * 1103515245 + 12345) % 2147483648; out.push((s >> 16) & 1); } return out; })();
+    function paint3() {
+        const svg = $('d3'); svg.innerHTML = ''; const k = st[3];
+        const filled = k === 0 ? 0 : k === 1 ? Math.round(NCFG * 0.45) : NCFG, fromFlash = k === 1 || k === 2, fromUsb = k === 3;
+        box(svg, 300, 80, 560, 470, k === 2 ? 'lit' : 'n', { rx: 8 });
+        T(svg, 580, 112, 'FPGA configuration memory (SRAM)', 't-h', 'n', { 'text-anchor': 'middle' });
+        for (let i = 0; i < NCFG; i++) {
+            const c = i % CFG.cols, r = Math.floor(i / CFG.cols), has = i < filled;
+            cell(svg, CFG.x + CFG.p * c, CFG.y + 42 * r, CFG.s, has ? cfgBits[i] : '', 'n', { 'data-cfg': i });
+        }
+        T(svg, 580, 535, `${filled} of ${NCFG} bits loaded`, 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2, 'data-count': filled });
+        // flash on the board
+        const mF = fromFlash ? 'lit' : k === 3 ? 'dim' : 'n';
+        box(svg, 40, 260, 180, 120, mF); T(svg, 130, 312, 'flash memory', 't-h', mF, { 'text-anchor': 'middle', fill: mF === 'lit' ? C.acc2 : textOf(mF) });
+        T(svg, 130, 340, 'on the board', 't-s', mF, { 'text-anchor': 'middle', fill: dimT(mF) });
+        wire(svg, [[220, 320], [298, 320]], fromFlash ? 'lit' : k === 3 ? 'dim' : 'n'); if (fromFlash) arrowHead(svg, 298, 320, 1, 0, 'lit');
+        T(svg, 130, 410, 'bitstream', 't-s', mF, { 'text-anchor': 'middle', fill: dimT(mF) });
+        T(svg, 130, 432, 'at power-up', 't-s', mF, { 'text-anchor': 'middle', fill: dimT(mF) });
+        // laptop with Vivado over USB
+        const mU = fromUsb ? 'lit' : 'dim';
+        box(svg, 960, 260, 230, 120, mU); T(svg, 1075, 312, 'laptop: Vivado', 't-h', mU, { 'text-anchor': 'middle', fill: mU === 'lit' ? C.acc2 : textOf(mU) });
+        T(svg, 1075, 340, 'Program Device', 't-s', mU, { 'text-anchor': 'middle', fill: dimT(mU) });
+        wire(svg, [[960, 320], [862, 320]], mU); if (fromUsb) arrowHead(svg, 862, 320, -1, 0, 'lit');
+        T(svg, 910, 410, 'USB', 't-s', mU, { 'text-anchor': 'middle', fill: dimT(mU) });
+        const status = ['Power off: nothing configured', 'Loading from flash …', 'Configured: the design is running', 'Configured from the laptop: gone at power-off'][k];
+        T(svg, 580, 610, status, 't-h', 'n', { 'text-anchor': 'middle', fill: k === 2 || k === 3 ? C.ok : C.ink2 });
+        T(svg, 580, 650, k === 3 ? 'To keep it, program the board’s flash; it then loads at every power-up.' : 'Every LUT bit, mux bit and switch bit from this topic is one of these cells.', 't-l', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+    }
+
+    // ============ BEAT 4: I/O block and the clock network ============
+    // H-tree: center (500,360); leaves at x 200/400/600/800, y 180/300/420/540
+    const FFX = [200, 400, 600, 800], FFY = [180, 300, 420, 540];
+    const PIN = [40, 70];
+    function treePath(x, y) {
+        const lx = x < 500 ? 300 : 700, ly = y < 360 ? 240 : 480;
+        return [PIN, [200, 70], [500, 70], [500, 360], [lx, 360], [lx, ly], [x, ly], [x, y < ly ? y + 15 : y - 15]];   // into the flip-flop edge facing the branch
+    }
+    function combPath(x, y) { const dx = x - 40; return [PIN, [40, 110], [dx, 110], [dx, y], [x - 18, y]]; }
+    const plen = (p) => p.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - p[i][0], q[1] - p[i][1]), 0);
+    const ARR = { comb: (x, y) => 0.0025 * plen(combPath(x, y)), tree: (x, y) => 0.001 * plen(treePath(x, y)) };   // ns, illustrative
+    function paint4() {
+        const svg = $('d4'); svg.innerHTML = ''; const k = st[4];
+        if (k <= 2) {
+            const inLit = k === 1, outLit = k === 2;
+            el('line', { x1: 720, y1: 120, x2: 720, y2: 560, stroke: C.ink2, 'stroke-width': 1.5, 'stroke-dasharray': '8 6' }, svg);
+            T(svg, 728, 140, 'chip edge', 't-s', 'n', { fill: C.ink2 });
+            box(svg, 380, 160, 320, 380, 'n'); T(svg, 540, 192, 'I/O block', 't-h', 'n', { 'text-anchor': 'middle' });
+            // input lane (top): pad -> buffer pointing left -> logic
+            const mi = inLit ? 'lit' : 'n', mo = outLit ? 'lit' : 'n';
+            wire(svg, [[710, 330], [710, 250], [620, 250]], mi);
+            el('path', { d: 'M620,226 L620,274 L570,250 Z', fill: inLit ? C.tint : '#fff', stroke: strokeOf(mi), 'stroke-width': swOf(mi) }, svg);
+            wire(svg, [[570, 250], [200, 250]], mi);
+            T(svg, 200, 238, 'into the logic', 't-s', 'n', { fill: C.ink2 });
+            T(svg, 595, 300, 'input buffer', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+            // output lane (bottom): logic -> buffer pointing right -> pad
+            wire(svg, [[200, 420], [570, 420]], mo);
+            el('path', { d: 'M570,396 L570,444 L620,420 Z', fill: outLit ? C.tint : '#fff', stroke: strokeOf(mo), 'stroke-width': swOf(mo) }, svg);
+            wire(svg, [[620, 420], [710, 420], [710, 330]], mo);
+            T(svg, 200, 408, 'from the logic', 't-s', 'n', { fill: C.ink2 });
+            const oe = k === 2 ? 1 : 0;
+            wire(svg, [[586, 476], [586, 434]], 'n'); cell(svg, 569, 476, 34, oe, 'n');
+            T(svg, 560, 500, 'output enable', 't-s', 'n', { 'text-anchor': 'end', fill: C.cfg });
+            T(svg, 400, 524, 'I/O standard: LVCMOS33 (3.3 V)', 't-s', 'n', { fill: C.cfg });
+            jdot(svg, 710, 330, inLit || outLit ? 'lit' : 'n');
+            wire(svg, [[710, 330], [732, 330]], inLit || outLit ? 'lit' : 'n');
+            box(svg, 732, 312, 36, 36, inLit || outLit ? 'lit' : 'n', { rx: 2 });
+            T(svg, 750, 380, k === 1 ? 'V17' : k === 2 ? 'U16' : 'pin', 't-mb', 'n', { 'text-anchor': 'middle' });
+            // the board side
+            if (k === 1) {
+                wire(svg, [[768, 330], [860, 330]], 'lit');
+                const g = el('g', { 'data-act': 'sw' }, svg);
+                box(g, 860, 300, 120, 60, 'n'); el('rect', { x: S.sw ? 922 : 868, y: 308, width: 50, height: 44, rx: 4, fill: C.ink2 }, g);
+                T(svg, 920, 290, `sw[0] = ${S.sw}`, 't-mb', 'n', { 'text-anchor': 'middle' });
+                T(svg, 200, 280, `value = ${S.sw}`, 't-mb', 'n', { fill: C.acc2 });
+            } else if (k === 2) {
+                wire(svg, [[768, 330], [880, 330]], 'lit');
+                el('path', { d: 'M880,306 L880,354 L920,330 Z', fill: S.logic ? 'rgba(46,125,79,0.55)' : '#fff', stroke: C.ok, 'stroke-width': 2 }, svg);
+                el('line', { x1: 920, y1: 306, x2: 920, y2: 354, stroke: C.ok, 'stroke-width': 2 }, svg);
+                wire(svg, [[920, 330], [960, 330], [960, 380]], 'n'); el('line', { x1: 944, y1: 380, x2: 976, y2: 380, stroke: C.ink2, 'stroke-width': 2 }, svg);
+                T(svg, 900, 290, `led[0] ${S.logic ? 'on' : 'off'}`, 't-mb', 'n', { 'text-anchor': 'middle', fill: S.logic ? C.ok : C.ink2 });
+                const g = el('g', { 'data-act': 'logic' }, svg); inBox(g, 60, 445, 130, 44, 'out', S.logic, null, 'n');
+            }
+            // .xdc
+            const xdc = k === 1 ? ['set_property PACKAGE_PIN V17 [get_ports {sw[0]}]', 'set_property IOSTANDARD LVCMOS33 [get_ports {sw[0]}]']
+                : k === 2 ? ['set_property PACKAGE_PIN U16 [get_ports {led[0]}]', 'set_property IOSTANDARD LVCMOS33 [get_ports {led[0]}]']
+                : ['# your .xdc file assigns each port a pin', '# and an I/O standard'];
+            el('rect', { x: 60, y: 590, width: 700, height: 110, rx: 4, fill: k ? C.tint : C.code, stroke: k ? C.acc : C.hair, 'stroke-width': k ? 2 : 1 }, svg);
+            T(svg, 78, 616, 'constraints (.xdc)', 't-s', 'n', { fill: C.ink2 });
+            xdc.forEach((l, i) => T(svg, 78, 650 + 28 * i, l, 't-c', 'n', { 'xml:space': 'preserve' }));
+            return;
+        }
+        // the clock network
+        const tree = k === 4, arr = FFX.flatMap(x => FFY.map(y => (tree ? ARR.tree : ARR.comb)(x, y)));
+        const lo = Math.min(...arr), hi = Math.max(...arr), skew = hi - lo;
+        T(svg, 40, 50, 'clock pin W5: 100 MHz oscillator', 't-s', 'n', { fill: C.ink2 });
+        el('rect', { x: PIN[0] - 9, y: PIN[1] - 9, width: 18, height: 18, rx: 2, fill: C.tint, stroke: C.acc, 'stroke-width': 2 }, svg);
+        if (tree) {
+            const segs = new Set();
+            for (const x of FFX) for (const y of FFY) wire(svg, treePath(x, y), 'lit', { 'stroke-width': 2.5, 'data-tree': `${x},${y}` });
+            el('path', { d: 'M150,52 L150,88 L182,70 Z', fill: C.tint, stroke: C.acc, 'stroke-width': 2 }, svg);
+            T(svg, 166, 118, 'global clock buffer', 't-s', 'n', { 'text-anchor': 'middle', fill: C.acc2 });
+        } else {
+            for (const x of FFX) for (const y of FFY) wire(svg, combPath(x, y), 'n', { 'data-comb': `${x},${y}` });
+        }
+        FFX.forEach(x => FFY.forEach(y => {
+            const a = (tree ? ARR.tree : ARR.comb)(x, y);
+            box(svg, x - 18, y - 15, 36, 30, 'n'); el('path', { d: `M${x - 18},${y - 6} L${x - 8},${y} L${x - 18},${y + 6}`, fill: 'none', stroke: C.ink2, 'stroke-width': 1.5 }, svg);
+            T(svg, x + 24, y + 6, f1(a), 't-s', 'n', { fill: a === hi && !tree ? C.raw || '#b4472f' : a === lo && !tree ? C.acc2 : C.ink2, 'data-arr': f2(a) });
+        }));
+        const sx = 880;
+        T(svg, sx, 200, tree ? 'Dedicated clock tree' : 'Ordinary routing', 't-h', 'n');
+        T(svg, sx, 240, `earliest edge  ${f1(lo)} ns`, 't-l', 'n', { 'xml:space': 'preserve' });
+        T(svg, sx, 272, `latest edge    ${f1(hi)} ns`, 't-l', 'n', { 'xml:space': 'preserve' });
+        T(svg, sx, 316, `skew = ${f1(skew)} ns`, 't-v', 'n', { fill: tree ? C.ok : '#b4472f', 'data-skew': f2(skew) });
+        T(svg, sx, 352, `${Math.round(100 * skew / DLY.period)}% of the 10 ns clock period`, 't-l', 'n', { fill: C.ink2 });
+        T(svg, sx, 420, 'numbers beside each flip-flop:', 't-s', 'n', { fill: C.ink2 });
+        T(svg, sx, 442, 'when the edge arrives (ns,', 't-s', 'n', { fill: C.ink2 });
+        T(svg, sx, 464, 'illustrative)', 't-s', 'n', { fill: C.ink2 });
+        T(svg, sx, 520, 'See the Clock Skew topic.', 't-s', 'n', { fill: C.ink2 });
+    }
+
+    // ============ BEAT 5: hard blocks ============
+    function paint5() {
+        const svg = $('d5'); svg.innerHTML = ''; const k = st[5];
+        const m = (i) => k === 3 ? 'n' : k === i ? 'lit' : 'dim';
+        const col = (i, title) => { const x0 = 20 + 400 * i, mm = m(i); el('rect', { x: x0, y: 30, width: 380, height: 700, rx: 6, fill: mm === 'lit' ? C.tint : '#fff', stroke: mm === 'lit' ? C.acc : C.hair, 'stroke-width': mm === 'lit' ? 2 : 1 }, svg); T(svg, x0 + 190, 70, title, 't-h', mm, { 'text-anchor': 'middle', fill: mm === 'lit' ? C.acc2 : textOf(mm) }); return [x0, mm]; };
+        // DSP
+        { const [x0, mm] = col(0, 'DSP block');
+          T(svg, x0 + 190, 104, 'multiply-accumulate (MAC)', 't-l', mm, { 'text-anchor': 'middle', fill: dimT(mm) });
+          for (let i = 0; i < 300; i++) el('rect', { x: x0 + 24 + (i % 15) * 12, y: 140 + Math.floor(i / 15) * 12, width: 9, height: 9, rx: 1, fill: mm === 'dim' ? '#fff' : 'rgba(184,100,10,0.25)', stroke: mm === 'dim' ? C.ms : C.cfg, 'stroke-width': 0.8 }, svg);
+          T(svg, x0 + 112, 400, 'from LUTs:', 't-l', mm, { 'text-anchor': 'middle' }); T(svg, x0 + 112, 426, 'hundreds of LUTs', 't-mb', mm, { 'text-anchor': 'middle' });
+          box(svg, x0 + 236, 200, 120, 120, mm); T(svg, x0 + 296, 272, '× +', 't-v', mm, { 'text-anchor': 'middle' });
+          T(svg, x0 + 296, 400, 'built in:', 't-l', mm, { 'text-anchor': 'middle' }); T(svg, x0 + 296, 426, '1 DSP block', 't-mb', mm, { 'text-anchor': 'middle', fill: mm === 'lit' ? C.acc2 : textOf(mm) });
+          T(svg, x0 + 190, 500, 'Each clock: P = P + A × B', 't-l', mm, { 'text-anchor': 'middle', fill: dimT(mm) });
+          T(svg, x0 + 190, 528, '25 × 18 multiply, 48-bit sum,', 't-l', mm, { 'text-anchor': 'middle', fill: dimT(mm) });
+          T(svg, x0 + 190, 556, 'for filters and dot products.', 't-l', mm, { 'text-anchor': 'middle', fill: dimT(mm) });
+          T(svg, x0 + 190, 610, `Your chip: ${CHIP.dsp} of them`, 't-mb', mm, { 'text-anchor': 'middle' }); }
+        // block RAM
+        { const [x0, mm] = col(1, 'Block RAM');
+          T(svg, x0 + 190, 104, '36 Kb of memory', 't-l', mm, { 'text-anchor': 'middle', fill: dimT(mm) });
+          const W = 320, sc = W / CHIP.ffs;
+          T(svg, x0 + 30, 170, 'one block RAM', 't-s', mm, { fill: dimT(mm) });
+          el('rect', { x: x0 + 30, y: 180, width: CHIP.bramBits * sc, height: 40, fill: mm === 'dim' ? '#fff' : C.tint, stroke: mm === 'dim' ? C.ms : C.acc, 'stroke-width': 1.5, 'data-bar': 'bram' }, svg);
+          T(svg, x0 + 30, 250, `${commas(CHIP.bramBits)} bits`, 't-mb', mm);
+          T(svg, x0 + 30, 310, 'every flip-flop on the chip', 't-s', mm, { fill: dimT(mm) });
+          el('rect', { x: x0 + 30, y: 320, width: W, height: 40, fill: '#fff', stroke: mm === 'dim' ? C.ms : C.ink2, 'stroke-width': 1.5, 'data-bar': 'ffs' }, svg);
+          T(svg, x0 + 30, 390, `${commas(CHIP.ffs)} flip-flops`, 't-mb', mm);
+          T(svg, x0 + 190, 520, 'Built from flip-flops, one block', 't-l', mm, { 'text-anchor': 'middle', fill: dimT(mm) });
+          T(svg, x0 + 190, 548, `would use ${Math.round(100 * CHIP.bramBits / CHIP.ffs)}% of them.`, 't-l', mm, { 'text-anchor': 'middle', fill: dimT(mm) });
+          T(svg, x0 + 190, 610, `Your chip: ${CHIP.bram} of them`, 't-mb', mm, { 'text-anchor': 'middle' }); }
+        // clock manager
+        { const [x0, mm] = col(2, 'Clock manager');
+          T(svg, x0 + 190, 104, 'new frequencies from one clock', 't-l', mm, { 'text-anchor': 'middle', fill: dimT(mm) });
+          const wave = (y, per, lab) => { let d = `M${x0 + 40},${y + 24}`; for (let x = 0; x < 300; x += per) { const a = x0 + 40 + x, h = Math.min(per / 2, 300 - x); d += ` L${a},${y} L${a + h},${y}`; if (x + per / 2 < 300) d += ` L${a + h},${y + 24} L${Math.min(a + per, x0 + 340)},${y + 24}`; }
+              el('path', { d, fill: 'none', stroke: mm === 'dim' ? C.ms : C.st, 'stroke-width': 1.8 }, svg); T(svg, x0 + 40, y - 10, lab, 't-s', mm, { fill: dimT(mm) }); };
+          wave(150, 40, 'in: 100 MHz (board oscillator)');
+          wire(svg, [[x0 + 190, 182], [x0 + 190, 220]], mm === 'lit' ? 'n' : mm);
+          box(svg, x0 + 110, 220, 160, 70, mm); T(svg, x0 + 190, 262, 'clock manager', 't-l', mm, { 'text-anchor': 'middle' });
+          wire(svg, [[x0 + 190, 290], [x0 + 190, 330]], mm === 'lit' ? 'n' : mm);
+          wave(360, 20, 'out: 200 MHz'); wave(440, 160, 'out: 25 MHz (a VGA display)');
+          T(svg, x0 + 190, 548, 'Multiplies and divides the clock.', 't-l', mm, { 'text-anchor': 'middle', fill: dimT(mm) });
+          T(svg, x0 + 190, 610, `Your chip: ${CHIP.cmt} of them`, 't-mb', mm, { 'text-anchor': 'middle' }); }
+    }
+
+    // ============ BEAT 6: Verilog to bitstream ============
+    const LISTING = [
+        'module detect110 (', '    input  wire clk, reset, x,', '    output wire z', ');', '    reg [1:0] state;',
+        '    always @(posedge clk) begin', "        if (reset) state <= 2'b00;", '        else case ({state, x})',
+        "            3'b00_0: state <= 2'b00;", "            3'b00_1: state <= 2'b01;", "            3'b01_0: state <= 2'b00;", "            3'b01_1: state <= 2'b10;",
+        "            3'b10_0: state <= 2'b11;", "            3'b10_1: state <= 2'b10;", "            3'b11_0: state <= 2'b00;", "            3'b11_1: state <= 2'b01;",
+        '        endcase', '    end', "    assign z = (state == 2'b11);", 'endmodule',
+    ];
+    const XDC6 = ['set_property PACKAGE_PIN W5  [get_ports clk]', 'set_property PACKAGE_PIN U18 [get_ports reset]', 'set_property PACKAGE_PIN V17 [get_ports x]', 'set_property PACKAGE_PIN U16 [get_ports z]'];
+    const FLOW = [['Verilog', 'your .v and .xdc'], ['Synthesis', 'Run Synthesis'], ['Place', 'Run Implementation'], ['Route', 'Run Implementation'], ['Timing', 'timing report'], ['Bitstream', 'Generate Bitstream']];
+    const G6 = grid({ x0: 110, y0: 230, cols: 6, rows: 3, tw: 100, th: 62, px: 150, py: 120 });
+    const PLACE = { q1: [1, 1], q0: [3, 1], z: [4, 0] };
+    // nets: driver -> loads (every LUT reads q1, q0, x); x enters from a left pad, z leaves to a right pad
+    const NETS = [['q1', 'q1'], ['q1', 'q0'], ['q1', 'z'], ['q0', 'q1'], ['q0', 'q0'], ['q0', 'z']];
+    function xRoute() { const xy = G6.tile(0, 1)[1] + G6.th / 2, yc = G6.ch(2) + 6, yin = xy + 24, [q1x] = G6.tile(1, 1), [q0x] = G6.tile(3, 1);
+        return { pad: [40, xy], legs: [[[48, xy], [G6.cv(0), xy], [G6.cv(0), yc], [G6.cv(3) - 6, yc], [G6.cv(3) - 6, yin], [q0x, yin]], [[G6.cv(1) - 6, yc], [G6.cv(1) - 6, yin], [q1x, yin]]] }; }
+    function zRoute() { const [zx, zy] = G6.tile(PLACE.z[0], PLACE.z[1]), y = zy + G6.th / 2;
+        return { pad: [1080, G6.ch(0) + 40], p: [[zx + G6.tw, y], [G6.cv(5) + 6, y], [G6.cv(5) + 6, G6.ch(0) - 6], [G6.cv(6) + 12, G6.ch(0) - 6], [G6.cv(6) + 12, G6.ch(0) + 40], [1080, G6.ch(0) + 40]] }; }
+    function timing() {   // flip-flop to flip-flop paths only; the slowest sets the slack
+        const paths = NETS.filter(([a, b]) => b !== 'z').map(([a, b], i) => { const r = routePts(G6, PLACE[a], PLACE[b], 0); return { a, b, hops: r.hops, ns: DLY.tco + r.hops * DLY.hop + DLY.lut + DLY.tsu }; });
+        const worst = paths.reduce((w, p) => p.ns > w.ns ? p : w);
+        return { paths, worst, slack: DLY.period - worst.ns };
+    }
+    function paint6() {
+        const svg = $('d6'); svg.innerHTML = ''; const k = st[6];
+        FLOW.forEach(([nm, sub], i) => {
+            const x = 20 + 200 * i, mm = i === k ? 'lit' : i < k ? 'n' : 'dim';
+            box(svg, x, 20, 176, 64, mm); T(svg, x + 88, 50, nm, 't-h', mm, { 'text-anchor': 'middle', fill: mm === 'lit' ? C.acc2 : textOf(mm) });
+            T(svg, x + 88, 74, sub, 't-s', mm, { 'text-anchor': 'middle', fill: dimT(mm) });
+            if (i < 5) { wire(svg, [[x + 176, 52], [x + 198, 52]], i < k ? 'n' : 'dim'); }
+        });
+        if (k === 0) {
+            el('rect', { x: 40, y: 120, width: 640, height: 600, rx: 4, fill: C.code, stroke: C.hair }, svg);
+            LISTING.forEach((l, i) => T(svg, 58, 152 + 28 * i, l, 't-c', 'n', { 'xml:space': 'preserve' }));
+            el('rect', { x: 720, y: 120, width: 495, height: 190, rx: 4, fill: C.code, stroke: C.hair }, svg);
+            T(svg, 736, 148, 'constraints (.xdc), pins on the Basys 3', 't-s', 'n', { fill: C.ink2 });
+            XDC6.forEach((l, i) => T(svg, 736, 184 + 30 * i, l, 't-c', 'n', { 'xml:space': 'preserve' }));
+            T(svg, 736, 360, 'x is switch sw[0], z is LED led[0],', 't-l', 'n', { fill: C.ink2 });
+            T(svg, 736, 390, 'reset is the center button, and clk', 't-l', 'n', { fill: C.ink2 });
+            T(svg, 736, 420, 'is the 100 MHz oscillator.', 't-l', 'n', { fill: C.ink2 });
+            return;
+        }
+        if (k === 1) {
+            const les = [['q1', 1, 160], ['q0', 1, 340], ['z', 0, 520]];
+            for (const [nm, reg, y] of les) {
+                box(svg, 120, y, 200, 110, 'lit'); T(svg, 220, y + 46, `LUT → ${nm}`, 't-h', 'n', { 'text-anchor': 'middle', fill: C.acc2 });
+                T(svg, 220, y + 78, 'inputs q1 q0 x', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+                if (reg) { wire(svg, [[320, y + 55], [400, y + 55]], 'lit'); ffBox(svg, 400, y + 15, 110, 80, y + 55, y + 80, 'lit'); T(svg, 455, y + 8, 'flip-flop', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+                    wire(svg, [[455, y + 95], [455, y + 120]], 'n'); T(svg, 470, y + 125, 'reset', 't-s', 'n', { fill: C.ink2 });
+                    wire(svg, [[510, y + 55], [580, y + 55]], 'lit'); T(svg, 590, y + 61, nm, 't-mb', 'n', { fill: C.acc2 }); }
+                else { wire(svg, [[320, y + 55], [580, y + 55]], 'lit'); T(svg, 590, y + 61, `${nm} → led[0]`, 't-mb', 'n', { fill: C.acc2 }); }
+            }
+            T(svg, 720, 200, 'Synthesis result', 't-h', 'n');
+            T(svg, 720, 244, '3 LUTs, 2 flip-flops', 't-v', 'n', { fill: C.acc2 });
+            T(svg, 720, 290, `of ${commas(CHIP.luts)} LUTs and ${commas(CHIP.ffs)}`, 't-l', 'n', { fill: C.ink2 });
+            T(svg, 720, 318, 'flip-flops on your chip', 't-l', 'n', { fill: C.ink2 });
+            T(svg, 720, 380, 'The LUT bits are the ones from Part 1.', 't-l', 'n');
+            T(svg, 720, 410, 'reset uses the flip-flop’s own reset pin,', 't-l', 'n');
+            T(svg, 720, 440, 'so the LUTs still need only q1 q0 x.', 't-l', 'n');
+            return;
+        }
+        const labels = {}, lit = {};
+        for (const nm in PLACE) { labels[PLACE[nm].join(',')] = nm; lit[PLACE[nm].join(',')] = 'lit'; }
+        drawGrid(svg, G6, 'n', lit, labels);
+        // pads: x in on the left, z out on the right
+        const XR = xRoute(), ZR = zRoute(), xin = XR.pad;
+        box(svg, 20, xin[1] - 14, 28, 28, 'n', { rx: 2 }); T(svg, 34, xin[1] - 22, 'x', 't-mb', 'n', { 'text-anchor': 'middle' }); T(svg, 34, xin[1] + 40, 'V17', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+        const zpad = ZR.pad;
+        box(svg, 1080, zpad[1] - 14, 28, 28, 'n', { rx: 2 }); T(svg, 1094, zpad[1] - 22, 'z', 't-mb', 'n', { 'text-anchor': 'middle' }); T(svg, 1094, zpad[1] + 40, 'U16', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+        T(svg, 1140, 250, 'clk uses the', 't-s', 'n', { fill: C.ink2 }); T(svg, 1140, 272, 'clock tree', 't-s', 'n', { fill: C.ink2 });
+        if (k === 2) { T(svg, 615, 650, '3 tiles chosen out of thousands; the tools try to keep connected ones close.', 't-l', 'n', { 'text-anchor': 'middle', fill: C.ink2 }); return; }
+        const tm = timing();
+        let allSb = [];
+        NETS.forEach(([a, b], i) => {
+            const r = routePts(G6, PLACE[a], PLACE[b], (i % 3) - 1, ((i % 3) - 1) * 12), crit = k === 4 && a === tm.worst.a && b === tm.worst.b;
+            wire(svg, r.p, crit ? 'lit' : k === 4 ? 'dim' : 'lit', { 'stroke-width': crit ? 3.5 : k === 4 ? 1.2 : 1.8, 'data-net': `${a}>${b}` });
+            allSb = allSb.concat(sbBoxes(G6, r.p));
+        });
+        XR.legs.forEach(l => { wire(svg, l, k === 4 ? 'dim' : 'lit', { 'stroke-width': 1.8, 'data-net': 'x' }); allSb = allSb.concat(sbBoxes(G6, l)); });
+        jdot(svg, G6.cv(1) - 6, G6.ch(2) + 6, k === 4 ? 'dim' : 'lit');
+        wire(svg, ZR.p, k === 4 ? 'dim' : 'lit', { 'stroke-width': 1.8, 'data-net': 'z' }); allSb = allSb.concat(sbBoxes(G6, ZR.p));
+        if (k === 3) { litSB(svg, allSb); T(svg, 615, 650, `${new Set(allSb.map(String)).size} switch boxes set; every one is a handful of configuration bits.`, 't-l', 'n', { 'text-anchor': 'middle', fill: C.ink2 }); return; }
+        if (k === 4) {
+            const w = tm.worst, parts = [{ name: 't_co', ns: DLY.tco, fill: 'rgba(107,79,168,0.15)', stroke: C.st }, { name: 'wiring', ns: w.hops * DLY.hop, fill: C.tint, stroke: C.acc },
+                { name: 'LUT', ns: DLY.lut, fill: 'rgba(184,100,10,0.25)', stroke: C.cfg }, { name: 't_su', ns: DLY.tsu, fill: 'rgba(107,79,168,0.15)', stroke: C.st }];
+            const X = 110, W = 860, sc = W / DLY.period; let cx = X;
+            T(svg, X, 596, `slowest path: flip-flop ${w.a} → LUT → flip-flop ${w.b} (${w.hops} switch boxes; delays illustrative)`, 't-s', 'n', { fill: C.ink2 });
+            for (const p of parts) { const pw = p.ns * sc; el('rect', { x: cx, y: 610, width: pw, height: 36, fill: p.fill, stroke: p.stroke, 'stroke-width': 1 }, svg); cx += pw; }
+            T(svg, X + 6, 672, `t_co + wiring + LUT + t_su = ${f1(w.ns)} ns`, 't-mb', 'n');
+            el('rect', { x: cx, y: 610, width: X + W - cx, height: 36, fill: 'rgba(46,125,79,0.10)', stroke: C.ok, 'stroke-width': 1, 'stroke-dasharray': '5 4' }, svg);
+            T(svg, (cx + X + W) / 2, 634, `slack ${f1(tm.slack)} ns`, 't-mb', 'n', { 'text-anchor': 'middle', fill: C.ok, 'data-slack': f2(tm.slack) });
+            el('line', { x1: X + W, y1: 600, x2: X + W, y2: 656, stroke: C.ink, 'stroke-width': 2 }, svg);
+            T(svg, X + W, 714, '10 ns clock period (100 MHz)', 't-s', 'n', { 'text-anchor': 'end', fill: C.ink2 });
+            T(svg, 1215, 634, 'timing met', 't-h', 'n', { 'text-anchor': 'end', fill: C.ok });
+            return;
+        }
+        // k === 5: the bitstream
+        for (let i = 0; i < 48; i++) el('rect', { x: 110 + i * 18, y: 612, width: 14, height: 24, rx: 2, fill: cfgBits[i] ? 'rgba(184,100,10,0.35)' : '#fff', stroke: C.cfg, 'stroke-width': 1 }, svg);
+        T(svg, 110, 596, 'bitstream: LUT bits + mux bits + switch bits + I/O bits, about 17.5 million on your chip', 't-s', 'n', { fill: C.ink2 });
+        T(svg, 110, 684, 'Program Device sends it over USB, and the detector runs on the board.', 't-l', 'n', { fill: C.ok });
+    }
+
+    // ============ STEP CARD + RENDER ============
+    function stepText(b, k) { return STEPS[b][k]; }
+    const PAINT = { 1: paint1, 2: paint2, 3: paint3, 4: paint4, 5: paint5, 6: paint6 };
+    function paintCard() {
+        const b = page, k = st[b], n = STEPS[b].length, t = stepText(b, k), sg = segOf(b, k);
+        $('snum' + b).textContent = `STEP ${k + 1} OF ${n}`;
+        $('reason' + b).innerHTML = t.h; $('why' + b).innerHTML = t.w;
+        $('bk' + b).disabled = k === 0; $('nxt' + b).disabled = k === n - 1;
+        $('segchip').innerHTML = `segment <b>${sg.id.toUpperCase()}</b> &middot; ${sg.name} &middot; start <b>#${sg.id}</b>`;
+    }
+    function drawPage() { PAINT[page](); paintCard(); }
+    const tabs = Array.from(document.querySelectorAll('.tab'));
+    function render() {
+        for (let i = 1; i <= NPAGES; i++) $('p' + i).classList.toggle('active', i === page);
+        tabs.forEach(t => t.classList.toggle('on', +t.dataset.page === page));
+        document.querySelectorAll('[data-dot]').forEach(d => d.classList.toggle('on', +d.dataset.dot <= page));
+        $('pcNum').textContent = page; drawPage();
+    }
+    const defsEl = $('defs'), defsBtn = $('defsBtn');
+    const defsOpen = () => defsEl.classList.contains('open');
+    function openDefs() { defsEl.classList.add('open'); defsBtn.classList.add('on'); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
+    function closeDefs() { defsEl.classList.remove('open'); defsBtn.classList.remove('on'); }
+    const toggleDefs = () => defsOpen() ? closeDefs() : openDefs();
+    function setPage(n) { closeDefs(); page = Math.max(1, Math.min(NPAGES, n)); render(); }
+    function setStep(k) { const b = page; st[b] = Math.max(0, Math.min(STEPS[b].length - 1, k)); INIT[b][st[b]](); drawPage(); }
+    function advance(dir = 1) { setStep(st[page] + dir); }
+    function doReset() { if (defsOpen()) return; setStep(st[page]); }
+    function goSeg(id) { const g = SEGS.find(s => s.id === id); if (!g) return; defaults(); page = g.b; st[g.b] = g.k; INIT[g.b][g.k](); setPage(g.b); }
+    function segJump(dir) { const cur = segOf(page, st[page]), i = SEGS.indexOf(cur), j = Math.max(0, Math.min(SEGS.length - 1, i + dir)); goSeg(SEGS[j].id); }
+    function act(a) {
+        const [k, v] = a.split(':');
+        if (k === 'sp') S.sp ^= 1; else if (k === 'drv') S.drv ^= 1; else if (k === 'sb') S.sb[v] ^= 1;
+        else if (k === 'sw') S.sw ^= 1; else if (k === 'logic') S.logic ^= 1;
+        drawPage();
+    }
+
+    buildPages();
+    tabs.forEach(t => t.addEventListener('click', () => setPage(+t.dataset.page)));
+    document.querySelectorAll('[data-reset]').forEach(b => b.addEventListener('click', () => { doReset(); b.blur(); }));
+    for (let b = 1; b <= NPAGES; b++) { $('nxt' + b).addEventListener('click', e => { advance(1); e.currentTarget.blur(); }); $('bk' + b).addEventListener('click', e => { advance(-1); e.currentTarget.blur(); }); }
+    defsBtn.addEventListener('click', () => { toggleDefs(); defsBtn.blur(); });
+    defsEl.addEventListener('click', e => { if (e.target === defsEl) closeDefs(); });
+    document.addEventListener('keydown', (e) => {
+        const k = e.key;
+        if (k >= '1' && k <= String(NPAGES)) { setPage(+k); e.preventDefault(); return; }
+        if (k === 'd' || k === 'D') { toggleDefs(); e.preventDefault(); return; }
+        if (defsOpen()) { if (k === 'Escape') closeDefs(); e.preventDefault(); return; }
+        switch (k) {
+            case ' ': case 'ArrowDown': advance(1); e.preventDefault(); break;
+            case 'ArrowUp': advance(-1); e.preventDefault(); break;
+            case 'ArrowRight': setPage(page + 1); e.preventDefault(); break;
+            case 'ArrowLeft': setPage(page - 1); e.preventDefault(); break;
+            case '[': segJump(-1); e.preventDefault(); break;
+            case ']': segJump(1); e.preventDefault(); break;
+            case 'r': case 'R': doReset(); e.preventDefault(); break;
+        }
+    });
+
+    // ============ SELF-TEST API + DEEP LINKS ============
+    window.__api = { setPage, setStep, advance, goSeg, act, openDefs, closeDefs, getState: () => ({ page, st: { ...st }, S: JSON.parse(JSON.stringify(S)) }) };
+    defaults();
+    const fromHash = () => { const m = location.hash.match(/^#(s\d\d)$/); if (m && SEGS.some(s => s.id === m[1])) { goSeg(m[1]); return true; } return false; };
+    window.addEventListener('hashchange', fromHash);
+    if (!fromHash()) {
+        const q = new URLSearchParams(location.search);
+        goSeg('s01');
+        if (q.get('beat')) { const b = Math.max(1, Math.min(NPAGES, +q.get('beat'))); setPage(b); setStep(q.get('step') ? +q.get('step') : 0); }
+    }
+
+    // ============ IN-PAGE ASSERTIONS (house rule; ?verify) ============
+    function runAssertions() {
+        const fails = [];
+        // 1) model
+        if (CHIP.luts !== 5200 * 4 || CHIP.ffs !== 2 * CHIP.luts) fails.push('chip counts');
+        if (CHIP.bramBits !== 36 * 1024) fails.push('bram bits');
+        for (const g of SEGS) { goSeg(g.id); if (page !== g.b || st[g.b] !== g.k || segOf(page, st[page]) !== g) fails.push('segment ' + g.id); }
+        // switch box: reachability against a brute-force union-find
+        for (let m = 0; m < 64; m++) { const bits = {}; CONN.forEach((c, i) => bits[c] = (m >> i) & 1); const R = reached(bits);
+            const par = { W: 'W', E: 'E', N: 'N', S: 'S' }, f = (x) => par[x] === x ? x : f(par[x]); CONN.forEach(c => { if (bits[c]) par[f(c[0])] = f(c[1]); });
+            for (const d of 'NES') if (R.has(d) !== (f(d) === f('W'))) fails.push('switch box ' + m); }
+        // routes stay in channels: no segment runs through a tile; each route ends on its tiles' edges
+        const segHitsTile = (g, p, skip) => { for (let i = 0; i < g.cols; i++) for (let j = 0; j < g.rows; j++) { const [x, y] = g.tile(i, j);
+            for (let s = 0; s < p.length - 1; s++) { const [a, b] = [p[s], p[s + 1]]; const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+                if (x0 < x + g.tw - 1 && x1 > x + 1 && y0 < y + g.th - 1 && y1 > y + 1) return `${i},${j}`; } } return null; };
+        for (const kk of [2, 3]) { const r = routePts(G2, R2[kk].src, R2[kk].dst); const hit = segHitsTile(G2, r.p); if (hit) fails.push(`b2 route ${kk} crosses tile ${hit}`); }
+        NETS.forEach(([a, b], i) => { const r = routePts(G6, PLACE[a], PLACE[b], (i % 3) - 1, ((i % 3) - 1) * 12); const hit = segHitsTile(G6, r.p); if (hit) fails.push(`b6 net ${a}>${b} crosses tile ${hit}`); });
+        for (const l of [...xRoute().legs, zRoute().p]) { const hit = segHitsTile(G6, l); if (hit) fails.push(`b6 pad net crosses tile ${hit}`); }
+        // clock: tree paths all the same length; comb arrivals differ
+        const tl = FFX.flatMap(x => FFY.map(y => plen(treePath(x, y)))); if (Math.max(...tl) - Math.min(...tl) > 1e-6) fails.push('tree unbalanced');
+        const ca = FFX.flatMap(x => FFY.map(y => ARR.comb(x, y))); if (Math.max(...ca) - Math.min(...ca) < 1) fails.push('comb skew too small to teach');
+        // timing: the drawn slack equals period - (t_co + hops*hop + LUT + t_su) of the worst flip-flop path
+        const tm = timing(); goSeg('s08'); setStep(4);
+        const indep = Math.max(...NETS.filter(n => n[1] !== 'z').map(([a, b]) => { const A = PLACE[a], B = PLACE[b]; return DLY.tco + (Math.abs(B[0] - A[0] - 1) + 1 + Math.abs(B[1] - A[1])) * DLY.hop + DLY.lut + DLY.tsu; }));
+        if (Math.abs(tm.worst.ns - indep) > 1e-9) fails.push('timing worst path');
+        if ($('d6').querySelector('[data-slack]').getAttribute('data-slack') !== f2(DLY.period - indep)) fails.push('slack shown');
+        // the listing on screen is the iverilog-checked file (spot-check the case arms)
+        if (LISTING.filter(l => /3'b\d\d_\d: state <= 2'b\d\d;/.test(l)).length !== 8) fails.push('listing arms');
+        // the counted switch boxes are lit on screen
+        goSeg('s03'); for (const kk of [2, 3]) { setStep(kk); const n = $('d2').querySelectorAll('[data-sblit]').length, shown = +$('d2').textContent.match(/(\d+) switch boxes/)[1]; if (n !== shown) fails.push(`b2 ${kk} switch boxes ${n} vs ${shown}`); }
+        // configuration fill counts
+        goSeg('s04'); [0, Math.round(NCFG * 0.45), NCFG, NCFG].forEach((n, kk) => { setStep(kk); const got = Array.from($('d3').querySelectorAll('[data-cfg] text')).length; if (got !== n) fails.push(`b3 ${kk} filled ${got}`); });
+        // 6) geometry on every frame: text inside the viewBox, no text overlaps, no panel overflow, contrast
+        const overlap = (a, b, pad) => a.x < b.x + b.width + pad && b.x < a.x + a.width + pad && a.y < b.y + b.height + pad && b.y < a.y + a.height + pad;
+        let measured = 0, contrasted = 0, frames = 0;
+        function texts(svg, tag) {
+            const [vx, vy, vw, vh] = svg.getAttribute('viewBox').split(' ').map(Number), out = [];
+            for (const t of Array.from(svg.querySelectorAll('text'))) {
+                if (!t.textContent.trim()) continue; const b = t.getBBox(); if (!b.width) continue; measured++;
+                out.push({ t, b });
+                if (b.x < vx - 0.5 || b.y < vy - 0.5 || b.x + b.width > vx + vw + 0.5 || b.y + b.height > vy + vh + 0.5) fails.push(`${tag} text outside: ` + t.textContent.slice(0, 24));
+            }
+            for (const g of Array.from(svg.querySelectorAll('[data-fit]'))) { const r = g.querySelector('rect').getBBox(), t = g.querySelector('text').getBBox();
+                if (t.x < r.x + 3 || t.x + t.width > r.x + r.width - 3) fails.push(`${tag} text wider than its box: ` + g.textContent.slice(0, 14)); }
+            const muxes = Array.from(svg.querySelectorAll('[data-mux]')).map(m => m.getBBox());
+            for (const o of out) if (!o.t.hasAttribute('data-inside')) for (const m of muxes) if (overlap(o.b, m, 0)) fails.push(`${tag} text on a mux: ` + o.t.textContent.slice(0, 14));
+            for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) if (overlap(out[i].b, out[j].b, 2)) fails.push(`${tag} overlap "${out[i].t.textContent.slice(0, 14)}" / "${out[j].t.textContent.slice(0, 14)}"`);
+        }
+        const sweep = (tag) => { const ds = $('designSurface'); if (ds.scrollHeight > 1080 + 1 || ds.scrollWidth > 1920 + 1) fails.push('overflow ' + tag);
+            document.querySelectorAll('.page.active .panel, .page.active .card, .defs.open .defs-card').forEach(p => { if (p.scrollHeight > p.clientHeight + 1 || p.scrollWidth > p.clientWidth + 1) fails.push('panel overflow ' + tag + ' ' + p.className.split(' ').slice(0, 3).join('.')); });
+            const stg = $('stage').getBoundingClientRect(); document.querySelectorAll('.page.active > *').forEach(p => { if (p.getBoundingClientRect().bottom > stg.bottom + 1) fails.push('below stage ' + tag); }); };
+        const lum = (r, g, b) => { const q = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }; return 0.2126 * q(r) + 0.7152 * q(g) + 0.0722 * q(b); };
+        function contrastGate(tag) {
+            const els = Array.from(document.querySelectorAll('.page.active svg text, .page.active svg tspan, .page.active .panel *:not(svg *), .footer *')).filter(t => t.getBoundingClientRect().width && Array.from(t.childNodes).some(n => n.nodeType === 3 && n.textContent.trim()));
+            for (const t of els) { const cs = getComputedStyle(t), isSvg = t instanceof SVGElement, col = isSvg ? cs.fill : cs.color, m = col.match(/rgba?\(([^)]*)\)/); if (!m) continue;
+                if (t.closest('button:disabled')) continue;
+                const [r, g, b, a = 1] = m[1].split(',').map(Number); let op = a * (isSvg ? +cs.fillOpacity : 1);
+                for (let n = t; n && n.nodeType === 1; n = n.parentNode) op *= +getComputedStyle(n).opacity;
+                const bl = (c) => c * op + 255 * (1 - op), L = lum(bl(r), bl(g), bl(b)), cr = 1.05 / (L + 0.05); contrasted++;
+                if (cr < 3 - 1e-6) { fails.push(`${tag}: pale text "${t.textContent.slice(0, 14)}" ${cr.toFixed(2)}:1`); return; } } }
+        const frameAll = (tag) => { frames++; texts($('d' + page), tag); sweep(tag); contrastGate(tag); };
+        for (let b = 1; b <= NPAGES; b++) { defaults(); setPage(b); for (let k = 0; k < STEPS[b].length; k++) { setStep(k); frameAll(`b${b}s${k}`); } }
+        goSeg('s02'); for (let m = 0; m < 64; m += 9) { setStep(1); CONN.forEach((c, i) => S.sb[c] = (m >> i) & 1); drawPage(); frameAll('b2sb' + m); }
+        goSeg('s02'); setStep(0); act('sp'); frameAll('b2sp0');
+        goSeg('s05'); setStep(1); act('sw'); frameAll('b4sw0'); setStep(2); act('logic'); frameAll('b4led0');
+        openDefs(); sweep('defs'); closeDefs();
+        if (measured < 1200) fails.push('too few text boxes measured: ' + measured);
+        if (contrasted < 1000) fails.push('too few texts checked for contrast: ' + contrasted);
+        // 7) back-frame identity on every stepped beat
+        const frame = () => document.querySelector('.page.active').innerHTML;
+        for (let b = 1; b <= NPAGES; b++) { setPage(b); for (let k = 0; k < STEPS[b].length - 1; k++) { setStep(k); const A0 = frame(); advance(1); advance(-1); if (st[b] !== k || frame() !== A0) fails.push(`b${b} back ${k}`); }
+            setStep(0); if (!$('bk' + b).disabled) fails.push(`b${b} back enabled at 0`); }
+        // 8) American spelling on everything visible
+        const all = document.body.innerText; const sp = all.match(/colour|labell|centre|centred|behaviour|modell|optimis|minimis|analys(e|ing)/i); if (sp) fails.push('spelling: ' + sp[0]);
+
+        goSeg('s01');
+        if (fails.length) document.title += ' — ASSERT FAIL: ' + [...new Set(fails)].slice(0, 14).join(', ');
+        else document.title += ` — ASSERT PASS (${frames} frames, ${measured} boxes, ${contrasted} contrast)`;
+    }
+    if (location.search.indexOf('verify') >= 0) {
+        try { runAssertions(); }
+        catch (e) { document.title += ' — ASSERT FAIL: exception in the checks: ' + e.message + ' ' + (e.stack || '').split('\n')[1]; }
+    }
+</script>
+</body>
+</html>
