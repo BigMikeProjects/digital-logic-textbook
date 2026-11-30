@@ -1082,9 +1082,9 @@
       ]
     },
     {
-      "lec": 38,
-      "date": "2026-11-30",
-      "weekday": "Mon",
+      "lec": 39,
+      "date": "2026-12-02",
+      "weekday": "Wed",
       "items": [
         {
           "num": "6.2.0",
@@ -1092,6 +1092,27 @@
           "slug": "fpga-luts-and-logic-elements",
           "type": "full",
           "published": true
+        }
+      ]
+    },
+    {
+      "lec": 40,
+      "date": "2026-12-04",
+      "weekday": "Fri",
+      "items": [
+        {
+          "num": "6.1.0",
+          "title": "The Memory Hierarchy",
+          "slug": "memory-hierarchy",
+          "type": "full",
+          "published": false
+        },
+        {
+          "num": "6.1.1",
+          "title": "Memory as an Addressed Array",
+          "slug": "memory-arrays-and-addressing",
+          "type": "full",
+          "published": false
         },
         {
           "num": "6.2.1",
@@ -1103,71 +1124,29 @@
       ]
     },
     {
-      "lec": 39,
-      "date": "2026-12-02",
-      "weekday": "Wed",
-      "items": [
-        {
-          "num": "6.0.0",
-          "title": "From Design to Silicon",
-          "slug": "from-design-to-silicon",
-          "type": "full",
-          "published": false
-        },
-        {
-          "num": "6.1.0",
-          "title": "Memory Technologies Overview",
-          "slug": "memory-technologies-overview",
-          "type": "full",
-          "published": false
-        },
-        {
-          "num": "6.1.1",
-          "title": "SRAM and DRAM",
-          "slug": "sram-and-dram",
-          "type": "full",
-          "published": false
-        }
-      ]
-    },
-    {
-      "lec": 40,
-      "date": "2026-12-04",
-      "weekday": "Fri",
-      "items": [
-        {
-          "num": "6.1.2",
-          "title": "ROM and Flash",
-          "slug": "rom-and-flash",
-          "type": "full",
-          "published": false
-        },
-        {
-          "num": "6.1.3",
-          "title": "Memory Arrays and Addressing",
-          "slug": "memory-arrays-and-addressing",
-          "type": "full",
-          "published": false
-        },
-        {
-          "num": null,
-          "title": "Catch Up/ Final Exam Review",
-          "slug": null,
-          "type": "no-content",
-          "published": false
-        }
-      ]
-    },
-    {
       "lec": 41,
       "date": "2026-12-07",
       "weekday": "Mon",
       "items": [
         {
-          "num": null,
-          "title": "Final Exam Review",
-          "slug": null,
-          "type": "no-content",
+          "num": "6.1.2",
+          "title": "Static versus Dynamic Memory",
+          "slug": "static-and-dynamic-memory",
+          "type": "full",
+          "published": false
+        },
+        {
+          "num": "6.1.3",
+          "title": "Memory Read and Write Timing",
+          "slug": "memory-read-write-timing",
+          "type": "full",
+          "published": false
+        },
+        {
+          "num": "6.1.4",
+          "title": "Nonvolatile Memory: ROM and Flash",
+          "slug": "nonvolatile-memory",
+          "type": "full",
           "published": false
         }
       ]
