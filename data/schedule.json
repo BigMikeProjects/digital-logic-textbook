@@ -1119,7 +1119,7 @@
           "title": "The Memory Hierarchy",
           "slug": "memory-hierarchy",
           "type": "full",
-          "published": false
+          "published": true
         },
         {
           "num": "6.1.1",

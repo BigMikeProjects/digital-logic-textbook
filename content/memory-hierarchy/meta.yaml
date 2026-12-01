@@ -1,0 +1,11 @@
+title: "The Memory Hierarchy"
+description: "Why computers stack several memories: registers, cache (SRAM), main memory (DRAM), storage (flash) and cloud storage, from small and fast to large and slow; access times rescaled to human scale; locality and how a cache turns misses into hits; and average access time = hit time + miss rate × miss penalty."
+chapter: implementation-technologies
+section: memory
+order: 60100
+
+graphics:
+  01-video.youtube:
+    caption: "Video: the memory pyramid from registers to cloud storage, access times rescaled so a register takes one second, a cache loop that hits 87.5% of the time, and the average access time that results, narrated over the interactive"
+  02-interactive.html:
+    caption: "Interactive: build the pyramid level by level, compare access times on a log scale and at human scale, step a loop through a cache to watch hits and misses, and drag the hit rate to see the average access time change"
