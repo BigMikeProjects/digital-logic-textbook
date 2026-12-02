@@ -1,0 +1,11 @@
+title: "Memory as an Addressed Array"
+description: "A memory as rows of words picked by an address: n address bits select one of 2^n words, a decoder turns the address into one-hot word lines that drive shared bit lines to Data out, write enable stores Data in into one word, and capacity is words × width, counted in bits (b) or bytes (B)."
+chapter: implementation-technologies
+section: memory
+order: 60101
+
+graphics:
+  01-video.youtube:
+    caption: "Video: a 16 × 8 memory read at addresses 6 and 13, the decoder and shared bit lines inside it, a write with WE = 1 and the read that follows, and capacity counted in bits and in bytes, narrated over the interactive"
+  02-interactive.html:
+    caption: "Interactive: click the address bits to light one row and read its word, watch the decoder's one-hot word lines drive the bit lines, write a value with WE and read it back, and count a memory's capacity in bits and bytes"

@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Memory as an Addressed Array</title>
+<style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; background: var(--surround); }
+    body { display: flex; align-items: center; justify-content: center; }
+    .viewport-container { width: 100%; max-width: 100vw; aspect-ratio: 16/9; max-height: 100vh; position: relative; overflow: hidden; }
+    .design-surface { width: 1920px; height: 1080px; position: absolute; top: 0; left: 0;
+        transform-origin: top left; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        color: #1c2433; padding: 26px 52px; display: flex; flex-direction: column; }
+
+    .topbar { display: flex; align-items: center; gap: 28px; }
+    .anchor-sym { flex-shrink: 0; padding: 8px 14px; }
+    .anchor-sym svg { width: 150px; height: 62px; display: block; }
+    .titles { flex: 1; }
+    .titles h1 { color: #1c2433; font-size: 38px; line-height: 1.15; }
+    .titles h1 .sub { color: #5b6472; font-size: 25px; }
+    .titles .subtitle { color: #5b6472; font-size: 20px; margin-top: 4px; }
+    .page-count { flex-shrink: 0; color: #5b6472; font-size: 20px; padding: 8px 18px; border: 1px solid #d9dde3; }
+    .page-count b { color: #1c2433; font-size: 26px; }
+    .page-count, .defs-btn { height: 52px; line-height: 32px; }
+    .defs-btn { flex-shrink: 0; display: inline-flex; align-items: center; gap: 10px; font: inherit; font-size: 20px;
+        color: #1c2433; background: transparent; border: 1px solid #d9dde3; padding: 8px 18px; cursor: pointer; margin-right: -14px; }
+    .defs-btn .k { border: 1px solid #d9dde3; border-radius: 6px; padding: 0 8px; font-family: 'Menlo','Consolas',monospace; color: #5b6472; line-height: 26px; }
+    .defs-btn.on { border-color: #6b4fa8; background: rgba(107,79,168,0.08); }
+
+    .defs { position: absolute; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center; background: rgba(28,36,51,0.351); }
+    .defs.open { display: flex; }
+    .defs-card { width: 1480px; background: #ffffff; padding: 16px 38px 22px; }
+    .defs-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+    .defs-title { font-size: 34px; font-weight: 600; color: #1c2433; }
+    .defs-close { font-size: 20px; color: #5b6472; }
+    .defs-list { display: grid; grid-template-columns: max-content 1fr; column-gap: 30px; row-gap: 10px; align-items: baseline; }
+    .defs-list .ds { font-size: 24px; font-weight: 600; white-space: nowrap; color: #1c2433; }
+    .defs-list .dd { font-size: 21px; line-height: 1.28; color: #3a4350; }
+    .defs-list .dd b { color: #1c2433; }
+
+    .tabstrip { display: flex; margin: 14px 0 4px; }
+    .tab { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+    .tab .tnum { display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid currentColor; }
+    .tab .tlabel { font-size: 21px; white-space: nowrap; }
+
+    .stage { flex: 1; position: relative; min-height: 0; margin-top: 12px; }
+    .page { position: absolute; inset: 0; display: none; gap: 14px; flex-direction: column; }
+    .page.active { display: flex; }
+
+    .panel { overflow: hidden; flex-shrink: 0; }
+    .panel svg { display: block; }
+    .phead { white-space: nowrap; font-size: 22px; color: #1c2433; padding: 10px 22px 0; }
+    .phead .dimtxt { color: #5b6472; font-weight: 400; }
+    .row { display: flex; gap: 14px; flex: 1; min-height: 0; }
+    .side { flex: 0 0 560px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+    .main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+    .main svg { width: 100%; height: 752px; }
+    .card { padding: 12px 20px 14px; font-size: 20px; line-height: 1.38; color: #3a4350; }
+    .card b { color: #1c2433; }
+    .card .ct { font-size: 22px; font-weight: 600; color: #1c2433; margin-bottom: 6px; }
+    .card ul { list-style: none; }
+    .card li { margin-top: 6px; padding-left: 18px; position: relative; }
+    .card li::before { content: '\25AA'; position: absolute; left: 0; color: #4a6fa5; }
+    .card.fill { flex: 1; min-height: 0; }
+    .stepcard .snum { font-size: 17px; font-weight: 700; letter-spacing: 0.5px; color: #4a6fa5; }
+    .stepcard .reason { font-size: 24px; font-weight: 600; line-height: 1.3; color: #1c2433; margin-top: 4px; min-height: 62px; }
+    .stepcard .why { font-size: 20px; line-height: 1.38; color: #3a4350; margin-top: 4px; min-height: 56px; }
+    .steprow { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+    .ctlrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; min-height: 36px; }
+    .ctlrow .pl { font-size: 18px; color: #5b6472; margin-right: 2px; }
+    .key { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 18px; color: #3a4350; }
+    .key .sw { flex-shrink: 0; width: 22px; height: 16px; border-radius: 3px; }
+
+    .btn { font: inherit; font-size: 19px; font-weight: 600; color: #1c2433; background: transparent;
+        border: 1px solid #5b6472; border-radius: 6px; padding: 5px 14px; cursor: pointer; white-space: nowrap; }
+    .btn .kk { font-weight: 500; font-size: 17px; color: #5b6472; }
+    .btn.nxt { border-color: #4a6fa5; color: #4a6fa5; }
+    .btn.bk { border-color: #858e99; color: #3a4350; }
+    .btn:disabled { opacity: 0.35; cursor: default; }
+    .btn.case { border-color: #d9dde3; color: #5b6472; font-size: 18px; padding: 4px 13px; }
+    .btn.case.on { border-color: #1c2433; color: #1c2433; background: rgba(28,36,51,0.048); }
+
+    /* SVG text classes: font only. Fill is always set inline by T(); no rule here sets fill, font-size by attribute, or text-anchor */
+    .t-h { font-size: 21px; font-weight: 600; }
+    .t-l { font-size: 19px; }
+    .t-s { font-size: 16px; }
+    .t-m { font-family: 'Menlo','Consolas',monospace; font-size: 16px; }
+    .t-mb { font-family: 'Menlo','Consolas',monospace; font-size: 18px; font-weight: 700; }
+    .t-v { font-family: 'Menlo','Consolas',monospace; font-size: 24px; font-weight: 700; }
+    .t-c { font-family: 'Menlo','Consolas',monospace; font-size: 17px; }
+    .t-st { font-size: 19px; font-weight: 700; }
+    .sup { font-size: 0.68em; }
+    [data-act] { cursor: pointer; }
+    svg text { white-space: pre; }
+    .mono { font-family: 'Menlo','Consolas','Courier New',monospace; font-size: 0.92em; }
+
+    .footer { display: flex; align-items: center; gap: 26px; padding-top: 12px; flex-shrink: 0; }
+    .progress { display: flex; gap: 9px; }
+    .pdot { width: 11px; height: 11px; border-radius: 50%; border: 2px solid #d9dde3; }
+    .pdot.on { background: #1c2433; border-color: #1c2433; }
+    .controls { font-size: 19px; color: #5b6472; flex: 1; }
+    .controls .k { border: 1px solid #d9dde3; border-radius: 6px; padding: 1px 8px; font-family: 'Menlo','Consolas',monospace; color: #5b6472; }
+    .segchip { font-size: 19px; color: #3a4350; border: 1px solid #b8640a; border-radius: 6px; padding: 4px 12px; white-space: nowrap; }
+    .segchip b { color: #b8640a; font-family: 'Menlo','Consolas',monospace; }
+
+    /* ======== VISUAL SYSTEM v2 (light) — copied from 40-switch-debouncer ========
+       surround #f6f6f4 · stage white · text #1c2433 · secondary #5b6472 · unfocused #858e99 (3.4:1) · hairline #d9dde3
+       accent (lecture-deck blue) #4a6fa5, emphasis #2f4f7f · configuration bits use the control amber #b8640a
+       no glows, shadows or gradients; 1.5 px structure, 2.5 px lit path; lit = accent stroke + 8-10% tint; unfocused = grey, not faded */
+    :root { --surround: #f6f6f4; --stage: #ffffff; --ink: #1c2433; --ink2: #5b6472; --mute: #858e99; --hair: #d9dde3;
+        --accent: #4a6fa5; --accent2: #2f4f7f; --cfg: #b8640a; --ok: #2e7d4f; }
+    .viewport-container { background: var(--stage); }
+    .design-surface { background: var(--stage); color: var(--ink); }
+    .anchor-sym { border: 1px solid var(--hair); background: none; border-radius: 6px; }
+    .titles h1 { font-weight: 600; } .titles h1 .sub { font-weight: 400; }
+    .page-count, .defs-btn { border-width: 1px; border-radius: 6px; font-weight: 500; }
+    .defs-card { border: 1px solid var(--hair); border-radius: 8px; }
+    .tabstrip { gap: 30px; border-bottom: 1px solid var(--hair); margin-bottom: 6px; }
+    .tab { border: none; border-bottom: 3px solid transparent; border-radius: 0; padding: 8px 2px 10px; background: none; color: var(--ink2); }
+    .tab .tnum { width: 30px; height: 30px; border-width: 1px; border-radius: 50%; font-size: 17px; font-weight: 600; }
+    .tab .tlabel { font-weight: 600; }
+    .tab.on { color: var(--accent2); border-bottom-color: var(--accent); background: none; }
+    .tab.on .tnum { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .panel { border: 1px solid var(--hair); border-radius: 6px; background: var(--stage); }
+    .phead { font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="viewport-container" id="viewportContainer">
+<div class="design-surface" id="designSurface">
+
+    <div class="topbar">
+        <div class="anchor-sym">
+            <svg viewBox="0 0 150 62" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="40" y="6" width="104" height="50" rx="3" stroke="#bcc3cc" stroke-width="1"/>
+                <path d="M40 18.5 H144 M40 31 H144 M40 43.5 H144" stroke="#bcc3cc" stroke-width="1"/>
+                <rect x="40" y="31" width="104" height="12.5" fill="rgba(74,111,165,0.15)" stroke="#4a6fa5" stroke-width="1.5"/>
+                <path d="M6 37 H30" stroke="#4a6fa5" stroke-width="2"/>
+                <path d="M30 32 L38 37 L30 42 Z" fill="#4a6fa5" stroke="#4a6fa5" stroke-width="1"/>
+            </svg>
+        </div>
+        <div class="titles">
+            <h1>Memory as an Addressed Array</h1>
+            <div class="subtitle">A memory is rows of bits. The address picks one row, called a word, and you either write it or read it.</div>
+        </div>
+        <button class="defs-btn" id="defsBtn"><span>Definitions</span><span class="k">D</span></button>
+        <div class="page-count">Beat <b id="pcNum">1</b> / 3</div>
+    </div>
+
+    <div class="tabstrip" id="tabstrip">
+        <div class="tab" data-page="1"><div class="tnum">1</div><div class="tlabel">Rows and Addresses</div></div>
+        <div class="tab" data-page="2"><div class="tnum">2</div><div class="tlabel">Write, Then Read</div></div>
+        <div class="tab" data-page="3"><div class="tnum">3</div><div class="tlabel">Bits and Bytes</div></div>
+    </div>
+
+    <div class="stage" id="stage">
+        <!-- one page per beat; the scaffold is filled in by buildPages() -->
+    </div>
+
+    <div class="footer">
+        <div class="progress"><div class="pdot" data-dot="1"></div><div class="pdot" data-dot="2"></div><div class="pdot" data-dot="3"></div></div>
+        <div class="controls"><span class="k">1</span>&ndash;<span class="k">3</span> beats &nbsp; <span class="k">Space</span> next &nbsp; <span class="k">&uarr;</span> back &nbsp; <span class="k">R</span> reset &nbsp; <span class="k">[</span> <span class="k">]</span> segments &nbsp; click any bit</div>
+        <div class="segchip" id="segchip"></div>
+    </div>
+
+    <div class="defs" id="defs">
+        <div class="defs-card">
+            <div class="defs-head"><div class="defs-title">Definitions</div><div class="defs-close">D or Esc to close</div></div>
+            <div class="defs-list">
+                <div class="ds">Word</div><div class="dd">The group of bits a memory reads or writes at one time: one row of the array. Its <b>width</b> is the number of bits in it.</div>
+                <div class="ds">Address</div><div class="dd">The number that picks one word. <b>n</b> address bits pick one of 2<sup>n</sup> words.</div>
+                <div class="ds">Word line</div><div class="dd">The decoder output for one row. Exactly one word line is 1, and it connects its row to the bit lines.</div>
+                <div class="ds">Bit line</div><div class="dd">A wire down one column, shared by every row. It carries the selected row’s bit to Data out.</div>
+                <div class="ds">Write enable (WE)</div><div class="dd"><b>WE = 1</b>: Data in is written into the addressed word. <b>WE = 0</b>: the addressed word is read to Data out.</div>
+                <div class="ds">Capacity</div><div class="dd">Words × width, counted in bits. A 16 × 8 memory holds 128 bits.</div>
+                <div class="ds">Bit and byte</div><div class="dd">A <b>bit</b> (b) is one 0 or 1. A <b>byte</b> (B) is 8 bits. 128 bits = 16 bytes.</div>
+                <div class="ds">K, M, G</div><div class="dd">In memory sizes, K = 1,024 (2<sup>10</sup>), M = 1,024 K and G = 1,024 M.</div>
+            </div>
+        </div>
+    </div>
+
+</div>
+</div>
+
+<script>
+    // ============ RESPONSIVE SCALING ============
+    const DESIGN_WIDTH = 1920, DESIGN_HEIGHT = 1080;
+    function autoResize() {
+        const container = document.getElementById('viewportContainer'), surface = document.getElementById('designSurface');
+        const vw = window.innerWidth, vh = window.innerHeight;
+        let cw, ch;
+        if (vw / vh > 16 / 9) { ch = vh; cw = ch * 16 / 9; } else { cw = vw; ch = cw * 9 / 16; }
+        container.style.width = cw + 'px'; container.style.height = ch + 'px';
+        surface.style.transform = `scale(${cw / DESIGN_WIDTH})`;
+    }
+    autoResize();
+    let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(autoResize, 50); });
+    const $ = (id) => document.getElementById(id);
+    const SVGNS = 'http://www.w3.org/2000/svg';
+
+    // ============ THE MODEL ============
+    // the 16 x 8 memory's starting contents (illustrative, chosen to be varied; 0xA7 appears nowhere, so the beat 2 write is unmistakable)
+    const MEM0 = [0x3C, 0x81, 0x5A, 0xF0, 0x0F, 0x99, 0x2D, 0xC3, 0x24, 0x18, 0xE7, 0x42, 0xBD, 0x7E, 0x01, 0xD5];
+    const log2i = (n) => { let k = 0; while ((1 << k) < n) k++; return k; };
+    const commas = (n) => n.toLocaleString('en-US');
+    const hex2 = (v) => v.toString(16).toUpperCase().padStart(2, '0');
+    const bin = (v, n) => v.toString(2).padStart(n, '0');
+    const bin8s = (v) => { const s = bin(v, 8); return s.slice(0, 4) + ' ' + s.slice(4); };
+    const bitOf = (v, i) => (v >> i) & 1;
+
+    // ============ STEPS (headline + one short line) ============
+    const STEPS = {
+        1: [
+            { h: 'A 16 × 8 memory: 16 words of 8 bits each.', w: 'Each row is one word. The address picks one row.' },
+            { h: 'Address 0110 picks row 6.', w: 'Data out shows that word: 2D.' },
+            { h: 'Address 1101 picks row 13.', w: 'Data out: 7E.' },
+            { h: 'Address 0010 picks row 2: n bits pick one of 2<sup>n</sup> rows.', w: 'Four bits: 2<sup>4</sup> = 16. Click the bits to move.' },
+            { h: 'Inside, a decoder turns the address into one word line.', w: 'One-hot: that row drives the bit lines to Data out.' },
+        ],
+        2: [
+            { h: 'WE = 1: Data in replaces the word at address 5.', w: 'Only row 5 changes, 99 to A7.' },
+            { h: 'WE = 0: the word at address 5 goes to Data out.', w: 'Data out = A7, the value just written.' },
+            { h: 'Change the address: every other row is unchanged.', w: 'Click any bit, WE, or the write button.' },
+        ],
+        3: [
+            { h: 'Capacity = rows × width = 16 × 8 = 128 bits.', w: 'Every square is one bit.' },
+            { h: 'Eight bits make one byte, so this memory is 16 bytes.', w: 'This memory is 8 bits wide, so each address holds one byte.' },
+            { h: 'Words can be wider: 8 words × 32 bits.', w: 'Each word is 4 bytes. 256 bits = 32 bytes.' },
+            { h: 'Lowercase b is bits; uppercase B is bytes.', w: 'Chips are rated in bits, computers in bytes.' },
+        ],
+    };
+
+    // ============ NARRATION SEGMENTS ============
+    const SEGS = [
+        { id: 's01', b: 1, k: 0, name: 'Rows and addresses' },
+        { id: 's02', b: 2, k: 0, name: 'Write, then read' },
+        { id: 's03', b: 3, k: 0, name: 'Bits and bytes' },
+    ];
+    const segOf = (b, k) => { let s = null; for (const g of SEGS) if (g.b < b || (g.b === b && g.k <= k)) s = g; return s; };
+
+    // ============ STATE ============
+    const NPAGES = 3;
+    let page = 1;
+    const st = { 1: 0, 2: 0, 3: 0 };
+    let S = {};
+    function defaults() { S = { a1: 6, a2: 5, din: 0xA7, we: 0, mem: MEM0.slice(), last: null }; }
+    defaults();
+    // every step sets all the state it shows, so back/next always land on the same frame
+    function b2State(k) {
+        S.mem = MEM0.slice(); S.din = 0xA7; S.a2 = 5; S.we = 0; S.last = null;
+        if (k >= 1) { S.we = 1; writeNow(); }
+        if (k >= 2) S.we = 0;
+        if (k >= 3) S.a2 = 9;
+    }
+    const B1_ROWS = [6, 6, 13, 2, 6];
+    const INIT = {
+        1: STEPS[1].map((_, k) => () => { S.a1 = B1_ROWS[k]; }),     // steps 2-4 visit three rows; the decoder step returns to row 6
+        2: STEPS[2].map((_, k) => () => b2State(k + 1)),      // the old ports-only step is gone: beat 2 opens on the write
+        3: STEPS[3].map(() => () => {}),
+    };
+    // WE = 1 writes Data in into the addressed word (no clock in this graphic: the write happens while WE is 1)
+    function writeNow() { if (!S.we) return; const old = S.mem[S.a2]; S.mem[S.a2] = S.din; S.last = { a: S.a2, old, now: S.din }; }
+
+    // ============ DRAWING HELPERS ============
+    const C = { ink: '#1c2433', ink2: '#5b6472', mute: '#858e99', ms: '#bcc3cc', hair: '#d9dde3', acc: '#4a6fa5', acc2: '#2f4f7f',
+                tint: 'rgba(74,111,165,0.10)', cfg: '#b8640a', cfgT: 'rgba(184,100,10,0.10)', ok: '#2e7d4f' };
+    const strokeOf = (m) => m === 'lit' ? C.acc : m === 'dim' ? C.ms : C.ink2;
+    const swOf = (m) => m === 'lit' ? 2.5 : 1.5;
+    const textOf = (m) => m === 'dim' ? C.mute : C.ink;
+    function el(tag, attrs, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+    function T(g, x, y, s, cls, m = 'n', attrs = {}) {
+        const { fill, ...rest } = attrs; const t = el('text', { x, y, class: cls, ...rest }, g);
+        t.style.fill = fill || textOf(m); if (/[<&]/.test(s)) t.innerHTML = s; else t.textContent = s; return t;
+    }
+    const SUP = (e) => `<tspan class="sup" dy="-9">${e}</tspan><tspan dy="9">&#8203;</tspan>`;   // superscript, then back to the baseline
+    const pts = (p) => p.map(q => q.join(',')).join(' ');
+    function wire(g, p, m, extra = {}) { return el('polyline', { points: pts(p), fill: 'none', stroke: strokeOf(m), 'stroke-width': swOf(m), 'stroke-linejoin': 'round', 'stroke-linecap': 'round', ...extra }, g); }
+    function box(g, x, y, w, h, m, extra = {}) { return el('rect', { x, y, width: w, height: h, rx: 4, fill: m === 'lit' ? C.tint : '#fff', stroke: strokeOf(m), 'stroke-width': swOf(m), ...extra }, g); }
+    function jdot(g, x, y, m, r = 4.5) { el('circle', { cx: x, cy: y, r, fill: strokeOf(m) }, g); }
+    function arrowHead(g, x, y, dx, dy, m, L = 16, W = 13) {
+        const n = Math.hypot(dx, dy), ux = dx / n, uy = dy / n;
+        el('path', { d: `M${x},${y} L${x - ux * L - uy * W / 2},${y - uy * L + ux * W / 2} L${x - ux * L + uy * W / 2},${y - uy * L - ux * W / 2} Z`, fill: strokeOf(m) }, g);
+    }
+    // a horizontal wire from x0 to x1 at y that hops (small arc) over each vertical wire at xs
+    function hopLine(g, x0, x1, y, xs, m, extra = {}) {
+        let d = `M${x0},${y}`; for (const x of xs.filter(x => x > x0 + 6 && x < x1 - 6).sort((a, b) => a - b)) d += ` L${x - 5},${y} A5,5 0 0 1 ${x + 5},${y}`;
+        d += ` L${x1},${y}`;
+        return el('path', { d, fill: 'none', stroke: strokeOf(m), 'stroke-width': swOf(m), 'stroke-linecap': 'round', ...extra }, g);
+    }
+    // one stored bit: a square with its value; lit = accent, dim = grey
+    function bitCell(g, x, y, w, h, v, m, cls = 't-m', extra = {}) {
+        const g2 = el('g', extra, g);
+        el('rect', { x, y, width: w, height: h, rx: 3, fill: m === 'lit' ? C.tint : '#fff', stroke: strokeOf(m), 'stroke-width': m === 'lit' ? 2 : 1.2 }, g2);
+        T(g2, x + w / 2, y + h / 2 + 1, String(v), cls, m, { 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: m === 'dim' ? C.mute : v ? C.ink : C.ink2 });
+        return g2;
+    }
+    // clickable input bits: n cells, MSB first; act key k toggles bit i of S[k]; labels like A3 above (or left when vert)
+    function inBits(g, x, y, n, val, key, m, o = {}) {
+        const size = o.size || 44, pitch = o.pitch || 52, lab = o.lab === undefined ? 'A' : o.lab, vert = !!o.vert, gap = o.gap || 0, off = o.off || 0;
+        const at = [];
+        for (let j = 0; j < n; j++) {
+            const i = n - 1 - j, bx = vert ? x : x + pitch * j + (gap && j >= n / 2 ? gap : 0), by = vert ? y + pitch * j : y;
+            bitCell(g, bx, by, size, size, bitOf(val, i), m, size >= 40 ? 't-v' : 't-mb', { 'data-act': `${key}:${i}` });
+            if (lab) { if (vert) T(g, bx - 10, by + size / 2 + 1, lab + (i + off), 't-mb', m, { 'text-anchor': 'end', 'dominant-baseline': 'central', fill: m === 'dim' ? C.mute : C.ink2 });
+                       else T(g, bx + size / 2, by - 10, lab + (i + off), 't-s', m, { 'text-anchor': 'middle', fill: m === 'dim' ? C.mute : C.ink2 }); }
+            at.push([bx, by]);
+        }
+        return at;
+    }
+
+    // ============ PAGE SCAFFOLD ============
+    const HEADS = {
+        1: 'A 16 × 8 memory <span class="dimtxt">&mdash; 16 words, 8 bits each; contents illustrative</span>',
+        2: 'Writing and reading <span class="dimtxt">&mdash; the same 16 × 8 memory, with its ports</span>',
+        3: 'Bits and bytes <span class="dimtxt">&mdash; a memory counted two ways, and a wider one</span>',
+    };
+    const NOTES = {
+        1: `<div class="ct">Words and addresses</div><ul><li>A <b>word</b> is one row: the bits read or written together.</li><li><b>n</b> address bits pick one of 2<sup>n</sup> words.</li><li>The decoder is the one from <b>Decoders</b>: 4 inputs, 16 one-hot word lines.</li><li>Row 0 is at the top; A3 is the most significant address bit.</li></ul>`,
+        2: `<div class="ct">One rule per port</div><ul><li><b>WE = 1</b>: Data in is written into the addressed word.</li><li><b>WE = 0</b>: the addressed word is read to Data out.</li><li>A write changes one word; every other word keeps its value.</li><li>When the write happens, clock by clock: <b>Memory Read and Write Timing</b>.</li></ul>`,
+        3: `<div class="ct">Reading the units</div><ul><li><b>b</b> = bit, <b>B</b> = byte = 8 bits.</li><li>In memory sizes, <b>K</b> = 1,024, not 1,000.</li><li>FPGA block RAM and memory chips: bits (Kb, Mb, Gb).</li><li>Computer memory and files: bytes (KB, MB, GB).</li><li>A processor gives every byte its own address, so a 32-bit word spans 4 addresses.</li></ul>`,
+    };
+    function buildPages() {
+        const stage = $('stage');
+        for (let b = 1; b <= NPAGES; b++) {
+            const p = document.createElement('div'); p.className = 'page'; p.id = 'p' + b;
+            p.innerHTML = `<div class="row">
+                <div class="panel main"><div class="phead">${HEADS[b]}</div><svg id="d${b}" viewBox="0 0 1230 752"></svg></div>
+                <div class="side">
+                    <div class="panel card stepcard">
+                        <div class="snum" id="snum${b}"></div>
+                        <div class="reason" id="reason${b}"></div>
+                        <div class="why" id="why${b}"></div>
+                        <div class="steprow">
+                            <button class="btn bk" id="bk${b}">&#9664; back <span class="kk">&uarr;</span></button>
+                            <button class="btn nxt" id="nxt${b}">next <span class="kk">Space</span></button>
+                            <button class="btn" data-reset>&#8634; <span class="kk">R</span></button>
+                        </div>
+                    </div>
+                    <div class="panel card fill">${NOTES[b]}</div>
+                </div></div>`;
+            stage.appendChild(p);
+            p.querySelector('svg').addEventListener('click', (e) => { const a = e.target.closest('[data-act]'); if (a) act(a.getAttribute('data-act')); });
+        }
+    }
+
+    // ============ THE 16 x 8 ARRAY (beats 1 and 2) ============
+    const AX = 390, AY = 70, AP = 38;                      // label column x, first row top, row pitch
+    const acx = (c) => AX + 96 + 40 * c + (c >= 4 ? 8 : 0);  // visual column c holds bit 7 - c
+    const AEND = AX + 466;
+    const rowMid = (r) => AY + AP * r + AP / 2;
+    function words(svg, sel, mode, mark = -1) {
+        T(svg, AX, AY - 14, 'address', 't-s', 'n', { fill: C.ink2 });
+        for (let c = 0; c < 8; c++) T(svg, acx(c) + 17, AY - 14, String(7 - c), 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+        T(svg, AX + 446, AY - 14, 'hex', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+        for (let r = 0; r < 16; r++) {
+            const y = AY + AP * r, on = r === sel, m = on ? 'lit' : mode, v = S.mem[r];
+            const g = el('g', { 'data-row': r, 'data-val': v, 'data-on': on ? 1 : 0 }, svg);
+            if (on) el('rect', { x: AX - 8, y: y + 1, width: AEND - AX + 8, height: AP - 2, rx: 4, fill: C.tint, stroke: r === mark ? C.cfg : C.acc, 'stroke-width': 2.5 }, g);
+            else if (r === mark) el('rect', { x: AX - 8, y: y + 1, width: AEND - AX + 8, height: AP - 2, rx: 4, fill: C.cfgT, stroke: C.cfg, 'stroke-width': 2 }, g);
+            const tm = on ? 'n' : mode;
+            T(g, AX, y + AP / 2 + 1, bin(r, 4), 't-m', tm, { 'dominant-baseline': 'central', fill: on ? C.acc2 : tm === 'dim' ? C.mute : C.ink2 });
+            T(g, AX + 80, y + AP / 2 + 1, String(r), 't-m', tm, { 'text-anchor': 'end', 'dominant-baseline': 'central', fill: on ? C.acc2 : tm === 'dim' ? C.mute : C.ink2 });
+            for (let c = 0; c < 8; c++) bitCell(g, acx(c), y + 4, 34, AP - 8, bitOf(v, 7 - c), m === 'lit' ? 'n' : m);
+            T(g, AX + 446, y + AP / 2 + 1, hex2(v), 't-mb', tm, { 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: on ? C.acc2 : tm === 'dim' ? C.mute : C.ink });
+        }
+    }
+    function dataOut(svg, x, y, w, v, m, title = 'Data out') {
+        T(svg, x, y - 14, title, 't-h', m);
+        box(svg, x, y, w, 96, m);
+        const g = el('g', { 'data-out': v === null ? '' : v }, svg);
+        if (v === null) { T(g, x + w / 2, y + 36, '---- ----', 't-v', 'dim', { 'text-anchor': 'middle', 'dominant-baseline': 'central' }); T(g, x + w / 2, y + 74, 'not reading', 't-s', 'dim', { 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: C.ink2 }); }
+        else { T(g, x + w / 2, y + 36, bin8s(v), 't-v', m, { 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: m === 'lit' ? C.acc2 : m === 'dim' ? C.mute : C.ink });
+               T(g, x + w / 2, y + 74, `= ${hex2(v)} hex`, 't-mb', m, { 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: m === 'dim' ? C.mute : C.ink2 }); }
+    }
+
+    // ============ BEAT 1: rows and addresses ============
+    function paint1() {
+        if (st[1] === 4) return paintDec($('d1'));
+        const svg = $('d1'); svg.innerHTML = ''; const k = st[1], on = k >= 1, sel = on ? S.a1 : -1, m = on ? 'lit' : 'n';
+        T(svg, 40, 60, 'Address', 't-h', 'n');
+        inBits(svg, 40, 104, 4, S.a1, 'a1', on ? 'n' : 'dim', { size: 50, pitch: 58 });
+        T(svg, 40, 196, on ? `${bin(S.a1, 4)} = ${S.a1}` : 'click a bit', 't-mb', 'n', { fill: on ? C.acc2 : C.ink2 });
+        words(svg, sel, 'n');
+        const DX = 945;
+        if (on) { const y = rowMid(sel);
+            wire(svg, [[272, 129], [330, 129], [330, y], [AX - 10, y]], 'lit'); arrowHead(svg, AX - 10, y, 1, 0, 'lit');
+            wire(svg, [[AEND + 2, y], [900, y], [900, 340], [DX - 2, 340]], 'lit'); arrowHead(svg, DX - 2, 340, 1, 0, 'lit'); }
+        dataOut(svg, DX, 292, 265, S.mem[S.a1], on ? 'lit' : 'dim');
+        // the rule
+        box(svg, DX, 470, 265, 214, 'n');
+        T(svg, DX + 18, 506, 'The rule', 't-h', 'n');
+        T(svg, DX + 18, 546, `n address bits pick`, 't-l', 'n');
+        T(svg, DX + 18, 574, `one of 2${SUP('n')} words.`, 't-l', 'n');
+        T(svg, DX + 18, 614, `4 bits: 2${SUP('4')} = 16 words.`, 't-l', 'n', { fill: C.acc2 });
+        T(svg, DX + 18, 654, '16 × 8 = 128 bits.', 't-l', 'n', { fill: C.acc2 });
+    }
+
+    // ============ BEAT 2: write, then read ============
+    function paint2() {
+        const svg = $('d2'); svg.innerHTML = ''; const k = st[2], sel = S.a2, wr = S.we === 1;
+        T(svg, 30, 60, 'Address', 't-h', 'n');
+        inBits(svg, 30, 96, 4, S.a2, 'a2', 'n', { size: 44, pitch: 52 });
+        T(svg, 250, 126, `= ${S.a2}`, 't-mb', 'n', { 'dominant-baseline': 'central', fill: C.acc2 });
+        T(svg, 30, 216, 'Data in', 't-h', 'n');
+        inBits(svg, 30, 234, 8, S.din, 'din', wr ? 'lit' : 'n', { size: 32, pitch: 36, lab: '', gap: 8 });
+        T(svg, 30, 300, `= ${hex2(S.din)} hex`, 't-mb', 'n', { fill: wr ? C.acc2 : C.ink2 });
+        // WE and the write button
+        const gw = el('g', { 'data-act': 'we', 'data-fit': 1 }, svg); box(gw, 30, 360, 150, 52, wr ? 'lit' : 'n');
+        T(gw, 105, 387, `WE = ${S.we}`, 't-v', 'n', { 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: wr ? C.acc2 : C.ink });
+        T(svg, 194, 380, 'write enable', 't-s', 'n', { fill: C.ink2 });
+        T(svg, 194, 402, wr ? '1 = write' : '0 = read', 't-s', 'n', { fill: wr ? C.acc2 : C.ink2 });
+        const gb = el('g', { 'data-act': 'wr', 'data-fit': 1 }, svg); box(gb, 30, 444, 300, 48, 'n', { rx: 24 });
+        T(gb, 180, 469, 'write: WE 1, then 0', 't-l', 'n', { 'text-anchor': 'middle', 'dominant-baseline': 'central' });
+        words(svg, sel, 'n', S.last && S.last.a !== sel ? S.last.a : -1);
+        const y = rowMid(sel), DX = 945;
+        if (wr) { wire(svg, [[326, 250], [356, 250], [356, y], [AX - 10, y]], 'lit', { 'data-flow': 'in' }); arrowHead(svg, AX - 10, y, 1, 0, 'lit'); }
+        else { wire(svg, [[AEND + 2, y], [900, y], [900, 340], [DX - 2, 340]], 'lit', { 'data-flow': 'out' }); arrowHead(svg, DX - 2, 340, 1, 0, 'lit'); }
+        dataOut(svg, DX, 292, 265, wr ? null : S.mem[sel], wr ? 'n' : 'lit');
+        if (S.last) {
+            T(svg, DX, 456, 'Last write', 't-h', 'n');
+            T(svg, DX, 490, `address ${S.last.a}: ${hex2(S.last.old)} → ${hex2(S.last.now)}`, 't-mb', 'n', { fill: C.cfg, 'data-last': 1 });
+            if (S.last.a !== sel) T(svg, DX, 520, 'amber row = last written', 't-s', 'n', { fill: C.ink2 });
+        }
+        T(svg, 615, 732, 'WE = 1 writes Data in into the addressed word.      WE = 0 reads that word to Data out.', 't-l', 'n', { 'text-anchor': 'middle', fill: C.ink });
+    }
+
+    // ============ BEAT 1, step 3: the decoder inside ============
+    const R3 = { y0: 52, p: 36 };
+    const r3top = (r) => R3.y0 + R3.p * r, wl3 = (r) => r3top(r) + 5;
+    const c3x = (c) => 330 + 60 * c + (c >= 4 ? 14 : 0), bl3 = (c) => c3x(c) + 40;   // visual column c holds bit 7 - c
+    const DEC3 = { x: 150, w: 100, y0: 40, y1: 636 };
+    function paintDec(svg) {
+        svg.innerHTML = ''; const k = 1, a = S.a1, v = S.mem[a];
+        const lut = false, mWL = 'lit', mBL = 'lit';
+        const colM = (c) => lut && c !== 7 ? 'dim' : null;
+        // address in
+        T(svg, 20, 236, 'Address', 't-h', 'n');
+        const at = inBits(svg, 60, 260, 4, a, 'a1', 'n', { size: 40, pitch: 50, vert: true });
+        at.forEach(([x, y]) => wire(svg, [[x + 40, y + 20], [DEC3.x, y + 20]], 'n'));
+        T(svg, 20, 488, `${bin(a, 4)} = ${a}`, 't-mb', 'n', { fill: C.acc2 });
+        // decoder
+        box(svg, DEC3.x, DEC3.y0, DEC3.w, DEC3.y1 - DEC3.y0, 'n');
+        T(svg, DEC3.x + 36, 316, '4-to-16', 't-s', 'n', { 'text-anchor': 'middle' });
+        T(svg, DEC3.x + 36, 340, 'decoder', 't-s', 'n', { 'text-anchor': 'middle' });
+        // bit lines first (word lines hop over them)
+        const xs = []; for (let c = 0; c < 8; c++) xs.push(bl3(c));
+        for (let c = 0; c < 8; c++) {
+            const cm = colM(c);
+            el('line', { x1: bl3(c), y1: DEC3.y0, x2: bl3(c), y2: wl3(a) + 16, stroke: cm ? C.hair : C.ms, 'stroke-width': 1.2 }, svg);
+            el('line', { x1: bl3(c), y1: wl3(a) + 16, x2: bl3(c), y2: 662, stroke: strokeOf(cm || mBL), 'stroke-width': swOf(cm || mBL), 'data-bl': c }, svg);
+        }
+        for (let r = 0; r < 16; r++) {
+            const on = r === a, y = wl3(r), m = on ? mWL : 'n';
+            T(svg, DEC3.x + DEC3.w - 6, y + 1, String(r), 't-s', 'n', { 'text-anchor': 'end', 'dominant-baseline': 'central', fill: on ? C.acc2 : C.ink2 });
+            hopLine(svg, DEC3.x + DEC3.w, bl3(7) + 14, y, xs, on ? 'lit' : 'dim', { 'data-wl': r, 'data-on': on ? 1 : 0 });
+            if (on) el('rect', { x: c3x(0) - 8, y: r3top(r) + 7, width: bl3(7) - c3x(0) + 16, height: 28, rx: 4, fill: C.tint, stroke: 'none', 'data-litrow': r }, svg);
+            for (let c = 0; c < 8; c++) {
+                const cx = c3x(c), cm = colM(c) || (on ? 'lit' : 'n'), cy = r3top(r) + 21;
+                el('line', { x1: cx + 13, y1: y, x2: cx + 13, y2: r3top(r) + 10, stroke: on && !colM(c) ? C.acc : C.ms, 'stroke-width': 1.2 }, svg);
+                el('circle', { cx: cx + 13, cy: y, r: 2.2, fill: on && !colM(c) ? C.acc : C.ms }, svg);
+                el('line', { x1: cx + 26, y1: cy, x2: bl3(c), y2: cy, stroke: on && k >= 1 && !colM(c) ? C.acc : C.ms, 'stroke-width': on && k >= 1 && !colM(c) ? 2 : 1.2 }, svg);
+                el('circle', { cx: bl3(c), cy, r: 2.2, fill: on && k >= 1 && !colM(c) ? C.acc : C.ms }, svg);
+                bitCell(svg, cx, r3top(r) + 10, 26, 22, bitOf(S.mem[r], 7 - c), on ? (colM(c) || 'lit') : (colM(c) || 'n'), 't-m');
+            }
+        }
+        for (let c = 0; c < 8; c++) T(svg, c3x(c) + 13, 30, String(7 - c), 't-s', colM(c) || 'n', { 'text-anchor': 'middle', fill: colM(c) ? C.mute : C.ink2 });
+        T(svg, bl3(7) + 22, 30, 'bit', 't-s', 'n', { fill: C.ink2 });
+        // data out
+        box(svg, c3x(0) - 10, 662, bl3(7) - c3x(0) + 30, 54, lut ? 'n' : mBL);
+        for (let c = 0; c < 8; c++) T(svg, bl3(c), 690, String(bitOf(v, 7 - c)), 't-mb', colM(c) || (k >= 1 ? 'n' : 'n'), { 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: colM(c) ? C.mute : k >= 1 ? C.acc2 : C.ink2 });
+        T(svg, c3x(0) - 22, 690, lut ? 'LUT out' : 'Data out', 't-l', 'n', { 'text-anchor': 'end', 'dominant-baseline': 'central' });
+        T(svg, bl3(7) + 32, 690, lut ? `= ${bitOf(v, 0)}` : `= ${hex2(v)}`, 't-mb', 'n', { 'dominant-baseline': 'central', fill: k >= 1 ? C.acc2 : C.ink2, 'data-dout': lut ? bitOf(v, 0) : v });
+        // readout
+        const RX = 892;
+        T(svg, RX, 80, `Address ${bin(a, 4)} = ${a}`, 't-h', 'n');
+        T(svg, RX, 114, `word line ${a} = 1`, 't-l', 'n', { fill: C.acc2 });
+        T(svg, RX, 142, `the other 15 = 0`, 't-l', 'n');
+        T(svg, RX, 184, 'word lines 15 … 0', 't-s', 'n', { fill: C.ink2 });
+        let oh = ''; for (let r = 15; r >= 0; r--) { oh += r === a ? `<tspan style="fill:${C.acc};font-weight:700">1</tspan>` : '0'; if (r % 4 === 0 && r) oh += ' '; }
+        T(svg, RX, 212, oh, 't-c', 'n', { 'data-onehot': 1 });
+        if (k >= 1 && !lut) { T(svg, RX, 262, `row ${a} → bit lines`, 't-l', 'n'); T(svg, RX, 290, `→ Data out = ${hex2(v)}`, 't-l', 'n', { fill: C.acc2 }); }
+    }
+
+    // ============ BEAT 3: bits and bytes ============
+    const GX = 90, GY = 62, GP = 40, GS = 33;                 // the 16 x 8 grid of bits: one square per bit
+    // an 8 x 32 memory: one row per word, 4 bytes per word; byte addresses 4n .. 4n + 3
+    const WX = 150, WY = 76, WP = 25, WS = 20, WG = 14, WR = 40;
+    const wcx = (c) => WX + WP * c + WG * Math.floor(c / 8);
+    function paintWide(svg) {
+        T(svg, WX + (wcx(31) + WS - WX) / 2, 48, '32 bits per word, 4 bytes per word', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+        T(svg, WX - 16, 48, 'word', 't-s', 'n', { 'text-anchor': 'end', fill: C.ink2 });
+        T(svg, wcx(31) + WS + 22, 48, 'byte addresses', 't-s', 'n', { fill: C.ink2 });
+        for (let r = 0; r < 8; r++) {
+            const y = WY + WR * r;
+            T(svg, WX - 16, y + WS / 2 + 1, String(r), 't-m', 'n', { 'text-anchor': 'end', 'dominant-baseline': 'central', fill: C.acc2 });
+            for (let b = 0; b < 4; b++) el('rect', { x: wcx(8 * b) - 4, y: y - 4, width: 8 * WP + 3, height: WS + 8, rx: 4, fill: C.cfgT, stroke: C.cfg, 'stroke-width': 1.4, 'data-wbyte': `${r},${b}` }, svg);
+            for (let c = 0; c < 32; c++) el('rect', { x: wcx(c), y, width: WS, height: WS, rx: 2, fill: '#fff', stroke: C.ink2, 'stroke-width': 1.1, 'data-wbit': `${r},${c}` }, svg);
+            T(svg, wcx(31) + WS + 22, y + WS / 2 + 1, `${4 * r}–${4 * r + 3}`, 't-m', 'n', { 'dominant-baseline': 'central', fill: C.cfg, 'data-baddr': 4 * r });
+        }
+        const X = 150, Y = 440;
+        T(svg, X, Y, 'Count it', 't-h', 'n', { fill: C.acc2 });
+        T(svg, X, Y + 46, '8 words × 32 bits = 256 bits', 't-v', 'n', { 'data-wbits': 256 });
+        T(svg, X, Y + 92, '256 bits ÷ 8 = 32 bytes, 4 bytes per word', 't-v', 'n', { 'data-wbytes': 32 });
+        T(svg, X, Y + 152, 'The memory reads or writes a whole word, all 32 bits, at once: 3 address bits pick one of 8 words.', 't-l', 'n');
+        T(svg, X, Y + 188, 'A processor numbers every byte, so word n starts at byte 4n: the next word is 4 addresses on.', 't-l', 'n', { fill: C.ink2 });
+    }
+    function paint3() {
+        const svg = $('d3'); svg.innerHTML = ''; const k = st[3];
+        if (k === 2) return paintWide(svg);
+        T(svg, GX + 4 * GP, 44, 'bit 7 … bit 0', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+        for (let r = 0; r < 16; r++) {
+            const y = GY + GP * r;
+            T(svg, GX - 14, y + GS / 2 + 1, String(r), 't-m', 'n', { 'text-anchor': 'end', 'dominant-baseline': 'central', fill: C.ink2 });
+            if (k >= 1) el('rect', { x: GX - 5, y: y - 3, width: 8 * GP + 2, height: GS + 6, rx: 5, fill: C.cfgT, stroke: C.cfg, 'stroke-width': 1.6, 'data-byte': r }, svg);
+            for (let c = 0; c < 8; c++) el('rect', { x: GX + GP * c, y, width: GS, height: GS, rx: 3, fill: k === 0 ? C.tint : '#fff', stroke: k === 0 ? C.acc : C.ink2, 'stroke-width': 1.3, 'data-bit': `${r},${c}` }, svg);
+            if (k >= 1) T(svg, GX + 8 * GP + 12, y + GS / 2 + 1, '1 byte', 't-l', 'n', { 'dominant-baseline': 'central', fill: C.cfg });
+        }
+        T(svg, GX - 14, GY + GP * 16 + 22, 'address', 't-s', 'n', { fill: C.ink2 });
+        // the arithmetic, right of the grid; earlier lines stay on screen
+        const X = 590, mm = (s) => (k === s ? 'n' : 'n');
+        T(svg, X, 90, 'Count in bits', 't-h', mm(0), { fill: k === 0 ? C.acc2 : C.ink });
+        T(svg, X, 136, `16 rows × 8 bits = 128 bits`, 't-v', 'n', { 'data-bits': 128 });
+        if (k >= 1) {
+            T(svg, X, 210, 'Count in bytes', 't-h', 'n', { fill: k === 1 ? C.cfg : C.ink });
+            T(svg, X, 256, `8 bits = 1 byte`, 't-v', 'n');
+            T(svg, X, 302, `128 bits ÷ 8 = 16 bytes`, 't-v', 'n', { 'data-bytes': 16 });
+            T(svg, X, 340, '8 bits wide: one byte at each address', 't-l', 'n', { fill: C.ink2 });
+        }
+        if (k >= 3) {
+            const TY = 410;
+            T(svg, X, TY, 'b or B?', 't-h', 'n', { fill: C.acc2 });
+            [['b', 'bit', 'memory chips, FPGA block RAM: Kb, Mb, Gb'], ['B', 'byte = 8 bits', 'computer memory, files: KB, MB, GB']].forEach(([s, w, use], i) => {
+                const y = TY + 46 + 70 * i;
+                T(svg, X, y, s, 't-v', 'n', { fill: C.acc2 }); T(svg, X + 50, y, w, 't-h', 'n'); T(svg, X + 50, y + 30, use, 't-l', 'n', { fill: C.ink2 });
+            });
+            T(svg, X, TY + 214, 'Basys 3 block RAM: 36 Kb = 36,864 bits = 4,608 bytes = 4.5 KB', 't-l', 'n', { 'data-bram': 1 });
+            T(svg, X, TY + 250, 'A 1K × 32 memory: 4 bytes per word; 32 Kb = 4 KB', 't-l', 'n', { 'data-wide': 1 });
+            T(svg, X, TY + 286, 'An 8 GB laptop memory: 8 GB × 8 = 64 Gb', 't-l', 'n');
+            T(svg, X, TY + 322, 'In memory sizes K = 1,024, so 1 KB = 1,024 bytes.', 't-l', 'n', { fill: C.ink2 });
+        }
+    }
+
+    // ============ STEP CARD + RENDER ============
+    function stepText(b, k) { return STEPS[b][k]; }
+    const PAINT = { 1: paint1, 2: paint2, 3: paint3 };
+    function paintCard() {
+        const b = page, k = st[b], n = STEPS[b].length, t = stepText(b, k), sg = segOf(b, k);
+        $('snum' + b).textContent = `STEP ${k + 1} OF ${n}`;
+        $('reason' + b).innerHTML = t.h; $('why' + b).innerHTML = t.w;
+        $('bk' + b).disabled = k === 0; $('nxt' + b).disabled = k === n - 1;
+        $('segchip').innerHTML = `segment <b>${sg.id.toUpperCase()}</b> &middot; ${sg.name} &middot; start <b>#${sg.id}</b>`;
+    }
+    function drawPage() { PAINT[page](); paintCard(); }
+    const tabs = Array.from(document.querySelectorAll('.tab'));
+    function render() {
+        for (let i = 1; i <= NPAGES; i++) $('p' + i).classList.toggle('active', i === page);
+        tabs.forEach(t => t.classList.toggle('on', +t.dataset.page === page));
+        document.querySelectorAll('[data-dot]').forEach(d => d.classList.toggle('on', +d.dataset.dot <= page));
+        $('pcNum').textContent = page; drawPage();
+    }
+    const defsEl = $('defs'), defsBtn = $('defsBtn');
+    const defsOpen = () => defsEl.classList.contains('open');
+    function openDefs() { defsEl.classList.add('open'); defsBtn.classList.add('on'); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
+    function closeDefs() { defsEl.classList.remove('open'); defsBtn.classList.remove('on'); }
+    const toggleDefs = () => defsOpen() ? closeDefs() : openDefs();
+    function setPage(n) { closeDefs(); page = Math.max(1, Math.min(NPAGES, n)); render(); }
+    function setStep(k) { const b = page; st[b] = Math.max(0, Math.min(STEPS[b].length - 1, k)); INIT[b][st[b]](); drawPage(); }
+    function advance(dir = 1) { setStep(st[page] + dir); }
+    function doReset() { if (defsOpen()) return; setStep(st[page]); }
+    function goSeg(id) { const g = SEGS.find(s => s.id === id); if (!g) return; defaults(); page = g.b; st[g.b] = g.k; INIT[g.b][g.k](); setPage(g.b); }
+    function segJump(dir) { const cur = segOf(page, st[page]), i = SEGS.indexOf(cur), j = Math.max(0, Math.min(SEGS.length - 1, i + dir)); goSeg(SEGS[j].id); }
+    function act(a) {
+        const [k, v] = a.split(':'), i = +v;
+        if (k === 'a1') S.a1 ^= 1 << i;
+        else if (k === 'a2') { S.a2 ^= 1 << i; writeNow(); }
+        else if (k === 'din') { S.din ^= 1 << i; writeNow(); }
+        else if (k === 'we') { S.we ^= 1; writeNow(); }
+        else if (k === 'wr') { S.we = 1; writeNow(); S.we = 0; }
+        drawPage();
+    }
+
+    buildPages();
+    tabs.forEach(t => t.addEventListener('click', () => setPage(+t.dataset.page)));
+    document.querySelectorAll('[data-reset]').forEach(b => b.addEventListener('click', () => { doReset(); b.blur(); }));
+    for (let b = 1; b <= NPAGES; b++) { $('nxt' + b).addEventListener('click', e => { advance(1); e.currentTarget.blur(); }); $('bk' + b).addEventListener('click', e => { advance(-1); e.currentTarget.blur(); }); }
+    defsBtn.addEventListener('click', () => { toggleDefs(); defsBtn.blur(); });
+    defsEl.addEventListener('click', e => { if (e.target === defsEl) closeDefs(); });
+    document.addEventListener('keydown', (e) => {
+        const k = e.key;
+        if (k >= '1' && k <= String(NPAGES)) { setPage(+k); e.preventDefault(); return; }
+        if (k === 'd' || k === 'D') { toggleDefs(); e.preventDefault(); return; }
+        if (defsOpen()) { if (k === 'Escape') closeDefs(); e.preventDefault(); return; }
+        switch (k) {
+            case ' ': case 'ArrowDown': advance(1); e.preventDefault(); break;
+            case 'ArrowUp': advance(-1); e.preventDefault(); break;
+            case 'ArrowRight': setPage(page + 1); e.preventDefault(); break;
+            case 'ArrowLeft': setPage(page - 1); e.preventDefault(); break;
+            case '[': segJump(-1); e.preventDefault(); break;
+            case ']': segJump(1); e.preventDefault(); break;
+            case 'r': case 'R': doReset(); e.preventDefault(); break;
+        }
+    });
+
+    // ============ SELF-TEST API + DEEP LINKS ============
+    window.__api = { setPage, setStep, advance, goSeg, act, openDefs, closeDefs, getState: () => ({ page, st: { ...st }, S: JSON.parse(JSON.stringify(S)) }) };
+    defaults();
+    const fromHash = () => { const m = location.hash.match(/^#(s\d\d)$/); if (m && SEGS.some(s => s.id === m[1])) { goSeg(m[1]); return true; } return false; };
+    window.addEventListener('hashchange', fromHash);
+    if (!fromHash()) {
+        const q = new URLSearchParams(location.search);
+        goSeg('s01');
+        if (q.get('beat')) { const b = Math.max(1, Math.min(NPAGES, +q.get('beat'))); setPage(b); setStep(q.get('step') ? +q.get('step') : 0); }
+    }
+
+    // ============ IN-PAGE ASSERTIONS (house rule; ?verify) ============
+    function runAssertions() {
+        const fails = [];
+        // 1) model
+        if (MEM0.length !== 16 || MEM0.some(v => v < 0 || v > 255) || new Set(MEM0).size !== 16 || MEM0.includes(0xA7)) fails.push('MEM0');
+        if (16 * 8 !== 128 || 2 ** 4 !== 16 || 128 / 8 !== 16) fails.push('constants');
+        if (36 * 1024 !== 36864 || 36864 / 8 !== 4608 || 4608 / 1024 !== 4.5 || 8 * 8 !== 64) fails.push('bits/bytes arithmetic');
+        if (1024 * 32 !== 32 * 1024 || 32 / 8 !== 4 || 1024 * 32 / 8 / 1024 !== 4) fails.push('1K x 32 arithmetic');
+        for (const g of SEGS) { goSeg(g.id); if (page !== g.b || st[g.b] !== g.k || segOf(page, st[page]) !== g) fails.push('segment ' + g.id); }
+        // beat 1: every address lights its own row, and Data out shows that word
+        goSeg('s01'); setStep(1);
+        for (let a = 0; a < 16; a++) { S.a1 = a; drawPage(); const lit = Array.from($('d1').querySelectorAll('[data-row][data-on="1"]'));
+            if (lit.length !== 1 || +lit[0].dataset.row !== a) fails.push('b1 row ' + a);
+            if (+$('d1').querySelector('[data-out]').dataset.out !== MEM0[a]) fails.push('b1 out ' + a); }
+        // clicking A3..A0 moves by 8, 4, 2, 1
+        goSeg('s01'); setStep(1); for (const [i, d] of [[3, 8], [2, 4], [1, 2], [0, 1]]) { const a0 = S.a1; act('a1:' + i); if (Math.abs(S.a1 - a0) !== d) fails.push('b1 bit ' + i); act('a1:' + i); }
+        // beat 1, step 3: one-hot word lines for all 16 addresses; the lit row is the binary value of A3..A0
+        goSeg('s01'); setStep(4);
+        for (let a = 0; a < 16; a++) { S.a1 = a; drawPage(); const on = Array.from($('d1').querySelectorAll('[data-wl][data-on="1"]')).map(e => +e.dataset.wl);
+            if (on.length !== 1 || on[0] !== a) fails.push(`b1 decoder one-hot ${a}`);
+            const lr = $('d1').querySelector('[data-litrow]'); if (!lr || +lr.dataset.litrow !== a) fails.push('b1 decoder lit row ' + a);
+            const oh = $('d1').querySelector('[data-onehot]').textContent.replace(/ /g, ''); if (oh !== bin(1 << a, 16)) fails.push('b1 one-hot text ' + a);
+            if (+$('d1').querySelector('[data-dout]').dataset.dout !== MEM0[a]) fails.push('b1 decoder out ' + a); }
+        // beat 1, steps 2-4: next visits rows 6, 13, 2, each lit alone with its word on Data out
+        goSeg('s01'); [[1, 6], [2, 13], [3, 2]].forEach(([kk, r]) => { setStep(kk); const lit = Array.from($('d1').querySelectorAll('[data-row][data-on="1"]'));
+            if (S.a1 !== r || lit.length !== 1 || +lit[0].dataset.row !== r || +$('d1').querySelector('[data-out]').dataset.out !== MEM0[r]) fails.push('b1 next row ' + r); });
+        if (hex2(MEM0[6]) !== '2D' || hex2(MEM0[13]) !== '7E' || hex2(MEM0[2]) !== '5A') fails.push('b1 step text words');
+        // beat 2: scripted steps (it opens on the write)
+        goSeg('s02'); if (S.mem[5] !== 0xA7 || S.mem.some((v, r) => r !== 5 && v !== MEM0[r])) fails.push('b2 write');
+        setStep(1); if (+$('d2').querySelector('[data-out]').dataset.out !== 0xA7) fails.push('b2 read A7');
+        setStep(2); if (+$('d2').querySelector('[data-out]').dataset.out !== MEM0[9]) fails.push('b2 read 9');
+        // beat 2: random clicks against an independent model: a write changes exactly one row; a read returns the last value written
+        goSeg('s02'); setStep(2);
+        { const shadow = MEM0.slice(); shadow[5] = 0xA7; let seed = 12345; const rnd = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+          for (let t = 0; t < 400; t++) {
+            const before = S.mem.slice(), o = rnd(4);
+            if (o === 0) act('a2:' + rnd(4)); else if (o === 1) act('din:' + rnd(8)); else if (o === 2) act('we'); else act('wr');
+            const wrote = o === 3 || S.we === 1;
+            if (wrote) shadow[S.a2] = S.din;
+            const changed = S.mem.map((v, r) => v !== before[r] ? r : -1).filter(r => r >= 0);
+            if (changed.length > 1 || (changed.length === 1 && changed[0] !== S.a2)) fails.push('b2 write touched ' + changed.join('/'));
+            if (S.mem.some((v, r) => v !== shadow[r])) { fails.push('b2 model ' + t); break; }
+            const dout = $('d2').querySelector('[data-out]').dataset.out;
+            if (S.we === 0 && +dout !== shadow[S.a2]) fails.push('b2 read ' + t);
+            if (S.we === 1 && dout !== '') fails.push('b2 reads while writing ' + t);
+          } }
+        // beat 3: 128 bit squares on every step; 16 byte frames from step 2; the numbers shown are the arithmetic
+        goSeg('s03'); setStep(2); { const d = $('d3');
+            if (d.querySelectorAll('[data-wbit]').length !== 8 * 32) fails.push('b3 wide bit squares');
+            if (d.querySelectorAll('[data-wbyte]').length !== 8 * 4) fails.push('b3 wide byte frames');
+            if (+d.querySelector('[data-wbits]').dataset.wbits !== 8 * 32 || +d.querySelector('[data-wbytes]').dataset.wbytes !== 8 * 32 / 8) fails.push('b3 wide arithmetic');
+            const ba = Array.from(d.querySelectorAll('[data-baddr]')).map(t => +t.dataset.baddr); if (ba.join() !== [0, 4, 8, 12, 16, 20, 24, 28].join()) fails.push('b3 byte addresses');
+            if (2 ** 3 !== 8) fails.push('b3 word address bits'); }
+        goSeg('s03'); for (const kk of [0, 1, 3]) { setStep(kk); const d = $('d3');
+            if (d.querySelectorAll('[data-bit]').length !== 128) fails.push('b3 bit squares ' + kk);
+            if (d.querySelectorAll('[data-byte]').length !== (kk >= 1 ? 16 : 0)) fails.push('b3 byte frames ' + kk);
+            if (+d.querySelector('[data-bits]').dataset.bits !== 16 * 8) fails.push('b3 bits');
+            if (kk >= 1 && +d.querySelector('[data-bytes]').dataset.bytes !== 16 * 8 / 8) fails.push('b3 bytes');
+            if (kk === 3 && !/36,864 bits = 4,608 bytes = 4\.5 KB/.test(d.textContent)) fails.push('b3 block RAM line');
+            if (kk === 3 && !/1K × 32 memory: 4 bytes per word; 32 Kb = 4 KB/.test(d.textContent)) fails.push('b3 wide-word line'); }
+        // 6) geometry on every frame: text inside the viewBox, no text overlaps, no panel overflow, contrast
+        const overlap = (a, b, pad) => a.x < b.x + b.width + pad && b.x < a.x + a.width + pad && a.y < b.y + b.height + pad && b.y < a.y + a.height + pad;
+        let measured = 0, contrasted = 0, frames = 0;
+        function texts(svg, tag) {
+            const [vx, vy, vw, vh] = svg.getAttribute('viewBox').split(' ').map(Number), out = [];
+            for (const t of Array.from(svg.querySelectorAll('text'))) {
+                if (!t.textContent.trim()) continue; const b = t.getBBox(); if (!b.width) continue; measured++;
+                out.push({ t, b });
+                if (b.x < vx - 0.5 || b.y < vy - 0.5 || b.x + b.width > vx + vw + 0.5 || b.y + b.height > vy + vh + 0.5) fails.push(`${tag} text outside: ` + t.textContent.slice(0, 24));
+            }
+            for (const g of Array.from(svg.querySelectorAll('[data-fit]'))) { const r = g.querySelector('rect').getBBox(), t = g.querySelector('text').getBBox();
+                if (t.x < r.x + 3 || t.x + t.width > r.x + r.width - 3) fails.push(`${tag} text wider than its box: ` + g.textContent.slice(0, 14)); }
+            const muxes = Array.from(svg.querySelectorAll('[data-mux]')).map(m => m.getBBox());
+            for (const o of out) if (!o.t.hasAttribute('data-inside')) for (const m of muxes) if (overlap(o.b, m, 0)) fails.push(`${tag} text on a mux: ` + o.t.textContent.slice(0, 14));
+            for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) if (overlap(out[i].b, out[j].b, 2)) fails.push(`${tag} overlap "${out[i].t.textContent.slice(0, 14)}" / "${out[j].t.textContent.slice(0, 14)}"`);
+        }
+        const sweep = (tag) => { const ds = $('designSurface'); if (ds.scrollHeight > 1080 + 1 || ds.scrollWidth > 1920 + 1) fails.push('overflow ' + tag);
+            document.querySelectorAll('.page.active .panel, .page.active .card, .defs.open .defs-card').forEach(p => { if (p.scrollHeight > p.clientHeight + 1 || p.scrollWidth > p.clientWidth + 1) fails.push('panel overflow ' + tag + ' ' + p.className.split(' ').slice(0, 3).join('.')); });
+            const stg = $('stage').getBoundingClientRect(); document.querySelectorAll('.page.active > *').forEach(p => { if (p.getBoundingClientRect().bottom > stg.bottom + 1) fails.push('below stage ' + tag); }); };
+        const lum = (r, g, b) => { const q = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }; return 0.2126 * q(r) + 0.7152 * q(g) + 0.0722 * q(b); };
+        function contrastGate(tag) {
+            const els = Array.from(document.querySelectorAll('.page.active svg text, .page.active svg tspan, .page.active .panel *:not(svg *), .footer *')).filter(t => t.getBoundingClientRect().width && Array.from(t.childNodes).some(n => n.nodeType === 3 && n.textContent.trim()));
+            for (const t of els) { const cs = getComputedStyle(t), isSvg = t instanceof SVGElement, col = isSvg ? cs.fill : cs.color, m = col.match(/rgba?\(([^)]*)\)/); if (!m) continue;
+                if (t.closest('button:disabled')) continue;
+                const [r, g, b, a = 1] = m[1].split(',').map(Number); let op = a * (isSvg ? +cs.fillOpacity : 1);
+                for (let n = t; n && n.nodeType === 1; n = n.parentNode) op *= +getComputedStyle(n).opacity;
+                const bl = (c) => c * op + 255 * (1 - op), L = lum(bl(r), bl(g), bl(b)), cr = 1.05 / (L + 0.05); contrasted++;
+                if (cr < 3 - 1e-6) { fails.push(`${tag}: pale text "${t.textContent.slice(0, 14)}" ${cr.toFixed(2)}:1`); return; } } }
+        const frameAll = (tag) => { frames++; texts($('d' + page), tag); sweep(tag); contrastGate(tag); };
+        for (let b = 1; b <= NPAGES; b++) { defaults(); setPage(b); for (let k = 0; k < STEPS[b].length; k++) { setStep(k); frameAll(`b${b}s${k}`); } }
+        goSeg('s01'); for (const kk of [1, 4]) { setStep(kk); for (const a of [0, 15, 9, 3, 12]) { S.a1 = a; drawPage(); frameAll(`b1s${kk}a${a}`); } }
+        goSeg('s02'); setStep(2); for (const a of [0, 15, 4, 6]) { S.a2 = a; drawPage(); frameAll('b2a' + a); } act('we'); frameAll('b2we1'); act('a2:3'); frameAll('b2we1move');
+        openDefs(); sweep('defs'); closeDefs();
+        if (measured < 1500) fails.push('too few text boxes measured: ' + measured);
+        if (contrasted < 1200) fails.push('too few texts checked for contrast: ' + contrasted);
+        // 7) back-frame identity on every stepped beat
+        const frame = () => document.querySelector('.page.active').innerHTML;
+        for (let b = 1; b <= NPAGES; b++) { setPage(b); for (let k = 0; k < STEPS[b].length - 1; k++) { setStep(k); const A0 = frame(); advance(1); advance(-1); if (st[b] !== k || frame() !== A0) fails.push(`b${b} back ${k}`); }
+            setStep(0); if (!$('bk' + b).disabled) fails.push(`b${b} back enabled at 0`); }
+        // 8) American spelling on everything visible; no section numbers on screen
+        const all = document.body.innerText; const sp = all.match(/colour|labell|centre|centred|behaviour|modell|optimis|minimis|analys(e|ing)/i); if (sp) fails.push('spelling: ' + sp[0]);
+        if (/§|\b\d+\.\d+\.\d+\b/.test(document.body.innerText)) fails.push('section number on screen');
+
+        goSeg('s01');
+        if (fails.length) document.title += ' — ASSERT FAIL: ' + [...new Set(fails)].slice(0, 14).join(', ');
+        else document.title += ` — ASSERT PASS (${frames} frames, ${measured} boxes, ${contrasted} contrast)`;
+    }
+    if (location.search.indexOf('verify') >= 0) {
+        try { runAssertions(); }
+        catch (e) { document.title += ' — ASSERT FAIL: exception in the checks: ' + e.message + ' ' + (e.stack || '').split('\n')[1]; }
+    }
+</script>
+</body>
+</html>
