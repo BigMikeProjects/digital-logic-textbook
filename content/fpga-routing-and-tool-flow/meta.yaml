@@ -2,7 +2,7 @@ title: "FPGA Routing and Tool Flow"
 description: "The rest of an FPGA beyond its logic elements, shown on the Basys 3's Artix-7: switch boxes and why wiring sets the speed, SRAM configuration loaded from flash or over USB, I/O blocks and the .xdc file, the clock tree versus clock skew, and hard blocks (DSP multiply-accumulate, block RAM, clock managers), ending with a design followed through synthesis, placement, routing, timing and the bitstream."
 chapter: implementation-technologies
 section: programmable-logic
-order: 60201
+order: 60202
 
 graphics:
   01-video.youtube:

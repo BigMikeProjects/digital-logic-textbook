@@ -1,0 +1,10 @@
+title: "FPGA Lookup Tables and Logic Elements Practice"
+description: "Five state machines, three binary and two one-hot, built from FPGA logic elements: plan the logic elements, write the table or the D equations, fill every LUT and mux bit, then clock the machine, with a hint and a worked solution for every step."
+chapter: implementation-technologies
+section: programmable-logic
+order: 60201
+type: practice
+
+graphics:
+  01-practice.html:
+    caption: "Practice set: five state machines built from logic elements, binary and one-hot, one of them with six states. Each problem has five empty step cards, each with a hint and the worked step on demand"

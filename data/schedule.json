@@ -1129,10 +1129,24 @@
           "published": true
         },
         {
-          "num": "6.2.1",
+          "num": "6.2.2",
           "title": "FPGA Routing and Tool Flow",
           "slug": "fpga-routing-and-tool-flow",
           "type": "full",
+          "published": true
+        }
+      ]
+    },
+    {
+      "lec": 41,
+      "date": "2026-12-07",
+      "weekday": "Mon",
+      "items": [
+        {
+          "num": "6.2.1",
+          "title": "FPGA Lookup Tables and Logic Elements Practice",
+          "slug": "fpga-luts-and-logic-elements-practice",
+          "type": "practice",
           "published": true
         }
       ]
