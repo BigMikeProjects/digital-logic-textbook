@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Static versus Dynamic Memory</title>
+<style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; background: var(--surround); }
+    body { display: flex; align-items: center; justify-content: center; }
+    .viewport-container { width: 100%; max-width: 100vw; aspect-ratio: 16/9; max-height: 100vh; position: relative; overflow: hidden; }
+    .design-surface { width: 1920px; height: 1080px; position: absolute; top: 0; left: 0;
+        transform-origin: top left; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        color: #1c2433; padding: 26px 52px; display: flex; flex-direction: column; }
+
+    .topbar { display: flex; align-items: center; gap: 28px; }
+    .anchor-sym { flex-shrink: 0; padding: 8px 14px; }
+    .anchor-sym svg { width: 150px; height: 62px; display: block; }
+    .titles { flex: 1; }
+    .titles h1 { color: #1c2433; font-size: 38px; line-height: 1.15; }
+    .titles h1 .sub { color: #5b6472; font-size: 25px; }
+    .titles .subtitle { color: #5b6472; font-size: 20px; margin-top: 4px; }
+    .page-count { flex-shrink: 0; color: #5b6472; font-size: 20px; padding: 8px 18px; border: 1px solid #d9dde3; }
+    .page-count b { color: #1c2433; font-size: 26px; }
+    .page-count, .defs-btn { height: 52px; line-height: 32px; }
+    .defs-btn { flex-shrink: 0; display: inline-flex; align-items: center; gap: 10px; font: inherit; font-size: 20px;
+        color: #1c2433; background: transparent; border: 1px solid #d9dde3; padding: 8px 18px; cursor: pointer; margin-right: -14px; }
+    .defs-btn .k { border: 1px solid #d9dde3; border-radius: 6px; padding: 0 8px; font-family: 'Menlo','Consolas',monospace; color: #5b6472; line-height: 26px; }
+    .defs-btn.on { border-color: #6b4fa8; background: rgba(107,79,168,0.08); }
+
+    .defs { position: absolute; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center; background: rgba(28,36,51,0.351); }
+    .defs.open { display: flex; }
+    .defs-card { width: 1480px; background: #ffffff; padding: 16px 38px 22px; }
+    .defs-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+    .defs-title { font-size: 34px; font-weight: 600; color: #1c2433; }
+    .defs-close { font-size: 20px; color: #5b6472; }
+    .defs-list { display: grid; grid-template-columns: max-content 1fr; column-gap: 30px; row-gap: 10px; align-items: baseline; }
+    .defs-list .ds { font-size: 24px; font-weight: 600; white-space: nowrap; color: #1c2433; }
+    .defs-list .dd { font-size: 21px; line-height: 1.28; color: #3a4350; }
+    .defs-list .dd b { color: #1c2433; }
+
+    .tabstrip { display: flex; margin: 14px 0 4px; }
+    .tab { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+    .tab .tnum { display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid currentColor; }
+    .tab .tlabel { font-size: 21px; white-space: nowrap; }
+
+    .stage { flex: 1; position: relative; min-height: 0; margin-top: 12px; }
+    .page { position: absolute; inset: 0; display: none; gap: 14px; flex-direction: column; }
+    .page.active { display: flex; }
+
+    .panel { overflow: hidden; flex-shrink: 0; }
+    .panel svg { display: block; }
+    .phead { white-space: nowrap; font-size: 22px; color: #1c2433; padding: 10px 22px 0; }
+    .phead .dimtxt { color: #5b6472; font-weight: 400; }
+    .row { display: flex; gap: 14px; flex: 1; min-height: 0; }
+    .side { flex: 0 0 560px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+    .main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+    .main svg { width: 100%; height: 752px; }
+    .card { padding: 12px 20px 14px; font-size: 20px; line-height: 1.38; color: #3a4350; }
+    .card b { color: #1c2433; }
+    .card .ct { font-size: 22px; font-weight: 600; color: #1c2433; margin-bottom: 6px; }
+    .card ul { list-style: none; }
+    .card li { margin-top: 6px; padding-left: 18px; position: relative; }
+    .card li::before { content: '\25AA'; position: absolute; left: 0; color: #4a6fa5; }
+    .card.fill { flex: 1; min-height: 0; }
+    .stepcard .snum { font-size: 17px; font-weight: 700; letter-spacing: 0.5px; color: #4a6fa5; }
+    .stepcard .reason { font-size: 24px; font-weight: 600; line-height: 1.3; color: #1c2433; margin-top: 4px; min-height: 62px; }
+    .stepcard .why { font-size: 20px; line-height: 1.38; color: #3a4350; margin-top: 4px; min-height: 56px; }
+    .steprow { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+    .ctlrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; min-height: 36px; }
+    .ctlrow .pl { font-size: 18px; color: #5b6472; margin-right: 2px; }
+    .key { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 18px; color: #3a4350; }
+    .key .sw { flex-shrink: 0; width: 22px; height: 16px; border-radius: 3px; }
+
+    .btn { font: inherit; font-size: 19px; font-weight: 600; color: #1c2433; background: transparent;
+        border: 1px solid #5b6472; border-radius: 6px; padding: 5px 14px; cursor: pointer; white-space: nowrap; }
+    .btn .kk { font-weight: 500; font-size: 17px; color: #5b6472; }
+    .btn.nxt { border-color: #4a6fa5; color: #4a6fa5; }
+    .btn.bk { border-color: #858e99; color: #3a4350; }
+    .btn:disabled { opacity: 0.35; cursor: default; }
+    .btn.case { border-color: #d9dde3; color: #5b6472; font-size: 18px; padding: 4px 13px; }
+    .btn.case.on { border-color: #1c2433; color: #1c2433; background: rgba(28,36,51,0.048); }
+
+    /* SVG text classes: font only. Fill is always set inline by T(); no rule here sets fill, font-size by attribute, or text-anchor */
+    .t-h { font-size: 21px; font-weight: 600; }
+    .t-l { font-size: 19px; }
+    .t-s { font-size: 16px; }
+    .t-m { font-family: 'Menlo','Consolas',monospace; font-size: 16px; }
+    .t-mb { font-family: 'Menlo','Consolas',monospace; font-size: 18px; font-weight: 700; }
+    .t-v { font-family: 'Menlo','Consolas',monospace; font-size: 24px; font-weight: 700; }
+    .t-c { font-family: 'Menlo','Consolas',monospace; font-size: 17px; }
+    .t-st { font-size: 19px; font-weight: 700; }
+    .sup { font-size: 0.68em; }
+    [data-act] { cursor: pointer; }
+    svg text { white-space: pre; }
+    .mono { font-family: 'Menlo','Consolas','Courier New',monospace; font-size: 0.92em; }
+
+    .footer { display: flex; align-items: center; gap: 26px; padding-top: 12px; flex-shrink: 0; }
+    .progress { display: flex; gap: 9px; }
+    .pdot { width: 11px; height: 11px; border-radius: 50%; border: 2px solid #d9dde3; }
+    .pdot.on { background: #1c2433; border-color: #1c2433; }
+    .controls { font-size: 19px; color: #5b6472; flex: 1; }
+    .controls .k { border: 1px solid #d9dde3; border-radius: 6px; padding: 1px 8px; font-family: 'Menlo','Consolas',monospace; color: #5b6472; }
+    .segchip { font-size: 19px; color: #3a4350; border: 1px solid #b8640a; border-radius: 6px; padding: 4px 12px; white-space: nowrap; }
+    .segchip b { color: #b8640a; font-family: 'Menlo','Consolas',monospace; }
+
+    /* ======== VISUAL SYSTEM v2 (light) — copied from 40-switch-debouncer ========
+       surround #f6f6f4 · stage white · text #1c2433 · secondary #5b6472 · unfocused #858e99 (3.4:1) · hairline #d9dde3
+       accent (lecture-deck blue) #4a6fa5, emphasis #2f4f7f · configuration bits use the control amber #b8640a
+       no glows, shadows or gradients; 1.5 px structure, 2.5 px lit path; lit = accent stroke + 8-10% tint; unfocused = grey, not faded */
+    :root { --surround: #f6f6f4; --stage: #ffffff; --ink: #1c2433; --ink2: #5b6472; --mute: #858e99; --hair: #d9dde3;
+        --accent: #4a6fa5; --accent2: #2f4f7f; --cfg: #b8640a; --ok: #2e7d4f; }
+    .viewport-container { background: var(--stage); }
+    .design-surface { background: var(--stage); color: var(--ink); }
+    .anchor-sym { border: 1px solid var(--hair); background: none; border-radius: 6px; }
+    .titles h1 { font-weight: 600; } .titles h1 .sub { font-weight: 400; }
+    .page-count, .defs-btn { border-width: 1px; border-radius: 6px; font-weight: 500; }
+    .defs-card { border: 1px solid var(--hair); border-radius: 8px; }
+    .tabstrip { gap: 30px; border-bottom: 1px solid var(--hair); margin-bottom: 6px; }
+    .tab { border: none; border-bottom: 3px solid transparent; border-radius: 0; padding: 8px 2px 10px; background: none; color: var(--ink2); }
+    .tab .tnum { width: 30px; height: 30px; border-width: 1px; border-radius: 50%; font-size: 17px; font-weight: 600; }
+    .tab .tlabel { font-weight: 600; }
+    .tab.on { color: var(--accent2); border-bottom-color: var(--accent); background: none; }
+    .tab.on .tnum { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .panel { border: 1px solid var(--hair); border-radius: 6px; background: var(--stage); }
+    .phead { font-weight: 600; }
+    .ov { text-decoration: overline; text-decoration-thickness: 1.5px; }
+</style>
+</head>
+<body>
+<div class="viewport-container" id="viewportContainer">
+<div class="design-surface" id="designSurface">
+
+    <div class="topbar">
+        <div class="anchor-sym">
+            <svg viewBox="0 0 150 62" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 10 L36 21 L14 32 Z" stroke="#5b6472" stroke-width="1.5"/>
+                <path d="M58 30 L36 41 L58 52 Z" stroke="#5b6472" stroke-width="1.5"/>
+                <path d="M8 21 V41 H34 M62 41 V21 H38" stroke="#5b6472" stroke-width="1.2"/>
+                <path d="M84 8 V54" stroke="#bcc3cc" stroke-width="1.2"/>
+                <path d="M84 24 H104 M118 24 V34" stroke="#4a6fa5" stroke-width="1.5"/>
+                <path d="M104 24 L116 14" stroke="#4a6fa5" stroke-width="1.5"/>
+                <path d="M106 34 H130 M106 40 H130" stroke="#4a6fa5" stroke-width="2"/>
+                <path d="M118 40 V50 M111 50 H125" stroke="#4a6fa5" stroke-width="1.2"/>
+            </svg>
+        </div>
+        <div class="titles">
+            <h1>Static versus Dynamic Memory</h1>
+            <div class="subtitle">Every box in a memory array is one cell. SRAM holds its bit in a loop of inverters; DRAM holds it as charge on a capacitor.</div>
+        </div>
+        <button class="defs-btn" id="defsBtn"><span>Definitions</span><span class="k">D</span></button>
+        <div class="page-count">Beat <b id="pcNum">1</b> / 2</div>
+    </div>
+
+    <div class="tabstrip" id="tabstrip">
+        <div class="tab" data-page="1"><div class="tnum">1</div><div class="tlabel">SRAM Cell</div></div>
+        <div class="tab" data-page="2"><div class="tnum">2</div><div class="tlabel">DRAM Cell</div></div>
+    </div>
+
+    <div class="stage" id="stage">
+        <!-- one page per beat; the scaffold is filled in by buildPages() -->
+    </div>
+
+    <div class="footer">
+        <div class="progress"><div class="pdot" data-dot="1"></div><div class="pdot" data-dot="2"></div></div>
+        <div class="controls"><span class="k">1</span>&ndash;<span class="k">2</span> beats &nbsp; <span class="k">Space</span> next &nbsp; <span class="k">&uarr;</span> back &nbsp; <span class="k">R</span> reset &nbsp; <span class="k">[</span> <span class="k">]</span> segments &nbsp; click the buttons in the drawing</div>
+        <div class="segchip" id="segchip"></div>
+    </div>
+
+    <div class="defs" id="defs">
+        <div class="defs-card">
+            <div class="defs-head"><div class="defs-title">Definitions</div><div class="defs-close">D or Esc to close</div></div>
+            <div class="defs-list">
+                <div class="ds">Cell</div><div class="dd">The circuit that stores one bit. A memory array is a grid of cells.</div>
+                <div class="ds">SRAM (static RAM)</div><div class="dd">A cell that holds its bit in a loop of two inverters. It keeps the bit as long as power is on, with no refresh. 6 transistors per bit (<b>6T</b>).</div>
+                <div class="ds">DRAM (dynamic RAM)</div><div class="dd">A cell that holds its bit as charge on a capacitor: charged = 1, empty = 0. One transistor and one capacitor per bit (<b>1T1C</b>).</div>
+                <div class="ds">Word line (WL)</div><div class="dd">The row wire. <b>WL = 1</b> turns on the row’s access switches and connects its cells to the bit lines.</div>
+                <div class="ds">Bit line (BL)</div><div class="dd">The column wire that carries a bit into or out of the selected cell. An SRAM cell uses a pair, BL and <span class="ov">BL</span>.</div>
+                <div class="ds">Access switch</div><div class="dd">A transistor used as an on/off switch, controlled by the word line.</div>
+                <div class="ds">Refresh</div><div class="dd">Reading a DRAM row and writing the same bits back, before the leaking charge falls too low to read.</div>
+            </div>
+        </div>
+    </div>
+
+</div>
+</div>
+
+<script>
+    // ============ RESPONSIVE SCALING ============
+    const DESIGN_WIDTH = 1920, DESIGN_HEIGHT = 1080;
+    function autoResize() {
+        const container = document.getElementById('viewportContainer'), surface = document.getElementById('designSurface');
+        const vw = window.innerWidth, vh = window.innerHeight;
+        let cw, ch;
+        if (vw / vh > 16 / 9) { ch = vh; cw = ch * 16 / 9; } else { cw = vw; ch = cw * 9 / 16; }
+        container.style.width = cw + 'px'; container.style.height = ch + 'px';
+        surface.style.transform = `scale(${cw / DESIGN_WIDTH})`;
+    }
+    autoResize();
+    let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(autoResize, 50); });
+    const $ = (id) => document.getElementById(id);
+    const SVGNS = 'http://www.w3.org/2000/svg';
+    const OV = (s) => `<span class="ov">${s}</span>`;      // overbar in HTML text
+
+    // ============ THE MODEL ============
+    // SRAM cell: Q held by the inverter loop. WL = 1 connects Q / Q-bar to BL / BL-bar.
+    //   WL = 1 and the bit lines driven (write): Q takes the driven value.  WL = 1, not driven (read): the cell drives BL = Q.
+    //   WL = 0: the cell is isolated and holds Q whatever the bit lines do.
+    // DRAM cell: charge c in 0..1 (1 = full). Charged above the threshold reads as 1.
+    //   wait (WL = 0): the charge leaks, c -> c * LEAK.  refresh: read, then write the read value back (full or empty).
+    const LEAK = 0.85, TH = 0.5, WIN = 14;                 // illustrative leak per time step; threshold at half charge; plot window in steps
+    const readBit = (c) => c > TH ? 1 : 0;
+
+    // ============ STEPS (headline + one short line) ============
+    const STEPS = {
+        1: [
+            { h: 'Two inverters in a loop hold one bit: Q = 1.', w: `WL = 0 cuts the cell off. It holds while power is on; no refresh.` },
+            { h: 'Read: WL = 1 connects the cell.', w: `The cell drives BL = Q = 1 and ${OV('BL')} = ${OV('Q')} = 0.` },
+            { h: 'Write: the bit lines force in a 0.', w: `WL = 1, BL = 0, ${OV('BL')} = 1: the loop is overpowered and flips.` },
+            { h: 'WL back to 0: the loop keeps the 0.', w: '6 transistors per bit: 4 in the inverters, 2 access switches.' },
+        ],
+        2: [
+            { h: 'Write a 1: BL charges the capacitor.', w: 'WL = 1 closes the switch. Charged = 1, empty = 0.' },
+            { h: 'WL = 0: the charge slowly leaks away.', w: 'Below the dashed line, the cell would read as 0.' },
+            { h: 'Refresh: read the bit and write it back.', w: 'Every row, every few tens of milliseconds.' },
+            { h: 'The trade: 1 transistor per bit versus 6.', w: 'DRAM is denser and cheaper; SRAM is faster and needs no refresh.' },
+        ],
+    };
+
+    // ============ NARRATION SEGMENTS ============
+    const SEGS = [
+        { id: 's01', b: 1, k: 0, name: 'SRAM cell' },
+        { id: 's02', b: 2, k: 0, name: 'DRAM cell' },
+    ];
+    const segOf = (b, k) => { let s = null; for (const g of SEGS) if (g.b < b || (g.b === b && g.k <= k)) s = g; return s; };
+
+    // ============ STATE ============
+    const NPAGES = 2;
+    let page = 1;
+    const st = { 1: 0, 2: 0 };
+    let S = {};
+    function defaults() { S = { q: 1, wl: 0, drv: null, c: 0, wl2: 0, t2: 0, hist: [], bl2: null }; }
+    defaults();
+    // SRAM: a write happens whenever WL = 1 and the bit lines are driven
+    function settle() { if (S.wl && S.drv !== null) S.q = S.drv; }
+    // DRAM actions
+    function dWrite(v) { S.wl2 = 1; S.bl2 = v; S.c = v; S.hist.push({ t: S.t2, c: v, ev: 'w' }); }
+    function dWait() { S.wl2 = 0; S.bl2 = null; S.t2 += 1; S.c = S.c * LEAK; S.hist.push({ t: S.t2, c: S.c }); }
+    function dRefresh() { S.wl2 = 0; S.bl2 = null; S.c = readBit(S.c); S.hist.push({ t: S.t2, c: S.c, ev: 'r' }); }
+    // every step sets all the state it shows, so back/next always land on the same frame
+    function b1State(k) {
+        S.q = 1; S.wl = 0; S.drv = null;
+        if (k === 1) S.wl = 1;
+        if (k === 2) { S.wl = 1; S.drv = 0; settle(); }
+        if (k === 3) { S.wl = 1; S.drv = 0; settle(); S.wl = 0; S.drv = null; }
+    }
+    function b2State(k) {
+        S.c = 0; S.wl2 = 0; S.t2 = 0; S.bl2 = null; S.hist = [{ t: 0, c: 0 }];
+        dWrite(1);
+        if (k >= 1) for (let i = 0; i < 4; i++) dWait();
+        if (k >= 2) { dRefresh(); for (let i = 0; i < 4; i++) dWait(); dRefresh(); }
+    }
+    const INIT = {
+        1: STEPS[1].map((_, k) => () => b1State(k)),
+        2: STEPS[2].map((_, k) => () => b2State(k)),
+    };
+
+    // ============ DRAWING HELPERS ============
+    const C = { ink: '#1c2433', ink2: '#5b6472', mute: '#858e99', ms: '#bcc3cc', hair: '#d9dde3', acc: '#4a6fa5', acc2: '#2f4f7f',
+                tint: 'rgba(74,111,165,0.10)', cfg: '#b8640a', cfgT: 'rgba(184,100,10,0.10)', ok: '#2e7d4f' };
+    const strokeOf = (m) => m === 'lit' ? C.acc : m === 'wr' ? C.cfg : m === 'dim' ? C.ms : C.ink2;
+    const swOf = (m) => m === 'lit' || m === 'wr' ? 2.5 : 1.5;
+    const textOf = (m) => m === 'dim' ? C.mute : C.ink;
+    function el(tag, attrs, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+    function T(g, x, y, s, cls, m = 'n', attrs = {}) {
+        const { fill, ...rest } = attrs; const t = el('text', { x, y, class: cls, ...rest }, g);
+        t.style.fill = fill || textOf(m); if (/[<&]/.test(s)) t.innerHTML = s; else t.textContent = s; return t;
+    }
+    // text with overbarred parts: parts = [[text, barred], ...]. The bar is a drawn line, measured on the active page
+    // (x from the barred characters' extents, y = baseline - 0.88 em); never a combining character, never a prime.
+    function TB(g, x, y, parts, cls, m = 'n', attrs = {}) {
+        const t = T(g, x, y, '', cls, m, attrs);
+        let i0 = 0; const bars = [];
+        for (const [s, b] of parts) { const ts = el('tspan', b ? { 'data-ov': 1 } : {}, t); ts.textContent = s; if (b) bars.push([i0, i0 + s.length - 1]); i0 += s.length; }
+        const fs = parseFloat(getComputedStyle(t).fontSize) || 16;
+        for (const [a, b] of bars) {
+            if (!t.getNumberOfChars()) continue;
+            const ea = t.getExtentOfChar(a), eb = t.getExtentOfChar(b), base = t.getStartPositionOfChar(a).y;
+            const yb = base - 0.88 * fs;
+            el('line', { x1: ea.x + 1, y1: yb, x2: eb.x + eb.width - 1, y2: yb, stroke: t.style.fill, 'stroke-width': fs >= 22 ? 2 : 1.6, 'data-ovline': 1 }, g);
+        }
+        return t;
+    }
+    const pts = (p) => p.map(q => q.join(',')).join(' ');
+    function wire(g, p, m, extra = {}) { return el('polyline', { points: pts(p), fill: 'none', stroke: strokeOf(m), 'stroke-width': swOf(m), 'stroke-linejoin': 'round', 'stroke-linecap': 'round', ...extra }, g); }
+    function box(g, x, y, w, h, m, extra = {}) { return el('rect', { x, y, width: w, height: h, rx: 4, fill: m === 'lit' ? C.tint : m === 'wr' ? C.cfgT : '#fff', stroke: strokeOf(m), 'stroke-width': swOf(m), ...extra }, g); }
+    function jdot(g, x, y, m, r = 4.5) { el('circle', { cx: x, cy: y, r, fill: strokeOf(m) }, g); }
+    function arrowHead(g, x, y, dx, dy, m, L = 16, W = 13) {
+        const n = Math.hypot(dx, dy), ux = dx / n, uy = dy / n;
+        el('path', { d: `M${x},${y} L${x - ux * L - uy * W / 2},${y - uy * L + ux * W / 2} L${x - ux * L + uy * W / 2},${y - uy * L - ux * W / 2} Z`, fill: strokeOf(m) }, g);
+    }
+    // a transistor drawn as a switch between xa and xb on row y; its control comes down from the word line at wlY
+    function accessSwitch(g, xa, xb, y, gx, closed, m, mGate, wlY, tag) {
+        const c1 = gx - 30, c2 = gx + 30;
+        wire(g, [[xa, y], [c1, y]], m); wire(g, [[c2, y], [xb, y]], m);
+        el('line', closed ? { x1: c1, y1: y, x2: c2, y2: y } : { x1: c1, y1: y, x2: c2 - 4, y2: y - 26 },
+            g).setAttribute('style', `stroke:${strokeOf(m)};stroke-width:${swOf(m) + 0.5};stroke-linecap:round`);
+        el('circle', { cx: c1, cy: y, r: 4, fill: '#fff', stroke: strokeOf(m), 'stroke-width': 1.5 }, g);
+        el('circle', { cx: c2, cy: y, r: 4, fill: '#fff', stroke: strokeOf(m), 'stroke-width': 1.5 }, g);
+        wire(g, [[gx, wlY], [gx, y - 36]], mGate); wire(g, [[gx - 20, y - 36], [gx + 20, y - 36]], mGate);
+        jdot(g, gx, wlY, mGate, 4);
+        el('g', { 'data-switch': tag, 'data-closed': closed ? 1 : 0 }, g);
+    }
+    // an inverter: base at x0, pointing right (dir 1) or left (dir -1), centered on y; returns the bubble's outer x
+    function inverter(g, x0, y, dir, m) {
+        const L = 90, H = 64, tip = x0 + dir * L;
+        el('path', { d: `M${x0},${y - H / 2} L${tip},${y} L${x0},${y + H / 2} Z`, fill: '#fff', stroke: strokeOf(m), 'stroke-width': 1.8, 'stroke-linejoin': 'round' }, g);
+        el('circle', { cx: tip + dir * 8, cy: y, r: 8, fill: '#fff', stroke: strokeOf(m), 'stroke-width': 1.8 }, g);
+        return tip + dir * 16;
+    }
+    function button(g, x, y, w, label, key, m = 'n') {
+        const gb = el('g', { 'data-act': key, 'data-fit': 1 }, g); box(gb, x, y, w, 46, m, { rx: 23 });
+        T(gb, x + w / 2, y + 24, label, 't-l', 'n', { 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: m === 'lit' ? C.acc2 : m === 'wr' ? C.cfg : C.ink });
+        return gb;
+    }
+
+    // ============ PAGE SCAFFOLD ============
+    const HEADS = {
+        1: 'One SRAM cell <span class="dimtxt">&mdash; static: a loop of two inverters, 6 transistors per bit</span>',
+        2: 'One DRAM cell <span class="dimtxt">&mdash; dynamic: a switch and a capacitor, 1 transistor per bit</span>',
+    };
+    const NOTES = {
+        1: `<div class="ct">Static RAM (SRAM)</div><ul><li>Each box in <b data-topic="memory-arrays-and-addressing">Memory as an Addressed Array</b> is one cell like this.</li><li>Two inverters in a loop: the same feedback that holds an <b data-topic="s-r-latch">S-R Latch</b>.</li><li><b>WL = 1</b> connects Q and ${OV('Q')} to BL and ${OV('BL')}; <b>WL = 0</b> isolates the cell.</li><li>Read: the cell drives the bit lines. Write: the bit lines overpower the loop.</li><li><b>6T</b>: 6 transistors per bit. “Static”: it holds its bit with no refresh.</li></ul>`,
+        2: `<div class="ct">Dynamic RAM (DRAM)</div><ul><li><b>1T1C</b>: one access switch and one capacitor per bit.</li><li>Charged = 1, empty = 0. The charge leaks away.</li><li><b>Refresh</b> reads each row and writes it back, every few tens of milliseconds (64 ms in common DRAM standards).</li><li>“Dynamic”: the bit must be renewed to survive.</li><li>SRAM: caches, FPGA block RAM, register files. DRAM: main memory.</li></ul>`,
+    };
+    function buildPages() {
+        const stage = $('stage');
+        for (let b = 1; b <= NPAGES; b++) {
+            const p = document.createElement('div'); p.className = 'page'; p.id = 'p' + b;
+            p.innerHTML = `<div class="row">
+                <div class="panel main"><div class="phead">${HEADS[b]}</div><svg id="d${b}" viewBox="0 36 1230 752"></svg></div>
+                <div class="side">
+                    <div class="panel card stepcard">
+                        <div class="snum" id="snum${b}"></div>
+                        <div class="reason" id="reason${b}"></div>
+                        <div class="why" id="why${b}"></div>
+                        <div class="steprow">
+                            <button class="btn bk" id="bk${b}">&#9664; back <span class="kk">&uarr;</span></button>
+                            <button class="btn nxt" id="nxt${b}">next <span class="kk">Space</span></button>
+                            <button class="btn" data-reset>&#8634; <span class="kk">R</span></button>
+                        </div>
+                    </div>
+                    <div class="panel card fill">${NOTES[b]}</div>
+                </div></div>`;
+            stage.appendChild(p);
+            p.querySelector('svg').addEventListener('click', (e) => { const a = e.target.closest('[data-act]'); if (a) act(a.getAttribute('data-act')); });
+        }
+    }
+
+    // ============ BEAT 1: the SRAM cell ============
+    const B1 = { wlY: 100, bl: 200, blb: 980, qx: 420, qbx: 760, swY: 360, invT: 290, invB: 430, botY: 600 };
+    function paint1() {
+        const svg = $('d1'); svg.innerHTML = '';
+        const { q, wl, drv } = S, read = !!wl && drv === null, write = !!wl && drv !== null;
+        const pathM = write ? 'wr' : read ? 'lit' : 'dim';             // the access paths and the bit lines
+        const blv = write ? drv : read ? q : null, blbv = blv === null ? null : 1 - blv;
+        // word line
+        T(svg, 24, B1.wlY, `WL = ${wl}`, 't-mb', 'n', { 'dominant-baseline': 'central', fill: wl ? C.acc2 : C.ink, 'data-wlv': wl });
+        wire(svg, [[124, B1.wlY], [1056, B1.wlY]], wl ? 'lit' : 'n');
+        T(svg, 1068, B1.wlY, 'word line', 't-s', 'n', { 'dominant-baseline': 'central', fill: C.ink2 });
+        // the cell outline
+        el('rect', { x: 250, y: 150, width: 680, height: 420, rx: 8, fill: 'none', stroke: C.ms, 'stroke-width': 1.2, 'stroke-dasharray': '6 5' }, svg);
+        T(svg, 590, 184, 'one SRAM cell: 6 transistors (6T)', 't-h', 'n', { 'text-anchor': 'middle' });
+        // bit lines
+        const bm = blv === null ? 'n' : pathM;
+        wire(svg, [[B1.bl, 140], [B1.bl, B1.botY]], bm); wire(svg, [[B1.blb, 140], [B1.blb, B1.botY]], bm);
+        jdot(svg, B1.bl, B1.swY, bm); jdot(svg, B1.blb, B1.swY, bm);
+        if (drv !== null) for (const x of [B1.bl, B1.blb]) { arrowHead(svg, x, B1.botY - 30, 0, -1, 'wr'); }
+        // access switches (closed while WL = 1)
+        accessSwitch(svg, B1.bl, B1.qx, B1.swY, 310, !!wl, wl ? pathM : 'n', wl ? 'lit' : 'n', B1.wlY, 'L');
+        accessSwitch(svg, B1.qbx, B1.blb, B1.swY, 870, !!wl, wl ? pathM : 'n', wl ? 'lit' : 'n', B1.wlY, 'R');
+        T(svg, 310, 396, 'access switch', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+        T(svg, 870, 396, 'access switch', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+        // the inverter loop
+        wire(svg, [[B1.qx, B1.invT], [B1.qx, B1.invB]], 'n'); wire(svg, [[B1.qbx, B1.invT], [B1.qbx, B1.invB]], 'n');
+        jdot(svg, B1.qx, B1.swY, wl ? pathM : 'n'); jdot(svg, B1.qbx, B1.swY, wl ? pathM : 'n');
+        wire(svg, [[B1.qx, B1.invT], [530, B1.invT]], 'n'); const o1 = inverter(svg, 530, B1.invT, 1, 'n'); wire(svg, [[o1, B1.invT], [B1.qbx, B1.invT]], 'n');
+        wire(svg, [[B1.qbx, B1.invB], [650, B1.invB]], 'n'); const o2 = inverter(svg, 650, B1.invB, -1, 'n'); wire(svg, [[o2, B1.invB], [B1.qx, B1.invB]], 'n');
+        T(svg, 590, 494, '2 inverters = 4 transistors', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+        T(svg, 590, 536, '4 in the loop + 2 access switches = 6 per bit', 't-l', 'n', { 'text-anchor': 'middle', fill: C.acc2 });
+        // stored values
+        const qc = write ? C.cfg : C.ink;
+        T(svg, B1.qx, 262, `Q = ${q}`, 't-v', 'n', { 'text-anchor': 'middle', fill: qc, 'data-q': q });
+        TB(svg, B1.qbx, 262, [['Q', true], [` = ${1 - q}`, false]], 't-v', 'n', { 'text-anchor': 'middle', fill: qc, 'data-qb': 1 - q });
+        // bit line values
+        const blTxt = (v, bar, x) => {
+            const fill = v === null ? C.ink2 : write ? C.cfg : C.acc2;
+            TB(svg, x, 634, [['BL', bar], [v === null ? ' idle' : ` = ${v}`, false]], 't-mb', 'n', { 'text-anchor': 'middle', fill, 'data-bl': bar ? 'b' : 't', 'data-v': v === null ? '' : v });
+        };
+        blTxt(blv, false, B1.bl); blTxt(blbv, true, B1.blb);
+        if (drv !== null) T(svg, 590, 634, `bit lines driven to write a ${drv}`, 't-s', 'n', { 'text-anchor': 'middle', fill: C.cfg });
+        // status line
+        const msg = !wl ? `WL = 0: the cell is isolated and holds Q = ${q}`
+                  : read ? `read: the cell drives BL = Q = ${q}`
+                  : `write: the bit lines force Q = ${drv}`;
+        T(svg, 590, 604, msg, 't-l', 'n', { 'text-anchor': 'middle', fill: !wl ? C.ink : read ? C.acc2 : C.cfg, 'data-msg': 1 });
+        // controls
+        button(svg, 24, 680, 190, `toggle WL (${wl})`, 'wl', wl ? 'lit' : 'n');
+        button(svg, 232, 680, 300, drv === null ? 'bit lines: not driven' : `bit lines: drive ${drv}`, 'drv', drv === null ? 'n' : 'wr');
+        T(svg, 552, 704, 'click to change WL or drive the bit lines', 't-s', 'n', { 'dominant-baseline': 'central', fill: C.ink2 });
+    }
+
+    // ============ BEAT 2: the DRAM cell ============
+    const B2 = { wlY: 110, bl: 170, swY: 330, cx: 400, plt: 410, bar: { x: 570, w: 50, y0: 200, h: 320 }, plot: { x0: 700, dx: 35 } };
+    const cY = (c) => B2.bar.y0 + B2.bar.h * (1 - c);
+    function paint2() {
+        const svg = $('d2'); svg.innerHTML = ''; const k = st[2], wr = !!S.wl2, m = wr ? 'wr' : 'n';
+        // word line and bit line
+        T(svg, 24, B2.wlY, `WL = ${S.wl2}`, 't-mb', 'n', { 'dominant-baseline': 'central', fill: wr ? C.acc2 : C.ink, 'data-wlv': S.wl2 });
+        wire(svg, [[124, B2.wlY], [470, B2.wlY]], wr ? 'lit' : 'n');
+        T(svg, 482, B2.wlY, 'word line', 't-s', 'n', { 'dominant-baseline': 'central', fill: C.ink2 });
+        wire(svg, [[B2.bl, 150], [B2.bl, 600]], m); jdot(svg, B2.bl, B2.swY, m);
+        if (wr) arrowHead(svg, B2.bl, 570, 0, -1, 'wr');
+        TB(svg, B2.bl, 634, [['BL', false], [S.bl2 === null ? ' idle' : ` = ${S.bl2}`, false]], 't-mb', 'n', { 'text-anchor': 'middle', fill: wr ? C.cfg : C.ink2 });
+        T(svg, B2.bl, 140, 'bit line', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+        // access switch to the capacitor
+        accessSwitch(svg, B2.bl, B2.cx, B2.swY, 255, wr, m, wr ? 'lit' : 'n', B2.wlY, 'D');
+        T(svg, 255, 366, 'access switch', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+        wire(svg, [[B2.cx, B2.swY], [B2.cx, B2.plt]], m);
+        // capacitor and ground
+        el('line', { x1: B2.cx - 40, y1: B2.plt, x2: B2.cx + 40, y2: B2.plt, stroke: strokeOf(m), 'stroke-width': 3 }, svg);
+        el('line', { x1: B2.cx - 40, y1: B2.plt + 16, x2: B2.cx + 40, y2: B2.plt + 16, stroke: C.ink2, 'stroke-width': 3 }, svg);
+        wire(svg, [[B2.cx, B2.plt + 16], [B2.cx, 470]], 'n');
+        for (const [w, y] of [[40, 470], [24, 478], [10, 486]]) el('line', { x1: B2.cx - w / 2, y1: y, x2: B2.cx + w / 2, y2: y, stroke: C.ink2, 'stroke-width': 1.5 }, svg);
+        T(svg, B2.cx, 516, 'capacitor', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 });
+        // the charge bar
+        const b = B2.bar, lvl = Math.max(0, Math.min(1, S.c));
+        T(svg, b.x + b.w / 2, 176, 'charge', 't-h', 'n', { 'text-anchor': 'middle' });
+        el('rect', { x: b.x, y: b.y0, width: b.w, height: b.h, fill: '#fff', stroke: C.ink2, 'stroke-width': 1.2 }, svg);
+        el('rect', { x: b.x, y: cY(lvl), width: b.w, height: b.h * lvl, fill: 'rgba(74,111,165,0.30)', stroke: C.acc, 'stroke-width': 1.5, 'data-charge': lvl.toFixed(4) }, svg);
+        el('line', { x1: b.x - 10, y1: cY(TH), x2: b.x + b.w + 10, y2: cY(TH), stroke: C.ink, 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }, svg);
+        T(svg, b.x - 14, cY(TH) - 8, 'reads as 1', 't-s', 'n', { 'text-anchor': 'end', fill: C.ink });
+        T(svg, b.x - 14, cY(TH) + 14, 'above here', 't-s', 'n', { 'text-anchor': 'end', fill: C.ink });
+        const rb = readBit(S.c);
+        T(svg, b.x + b.w / 2, 560, `reads as ${rb}`, 't-mb', 'n', { 'text-anchor': 'middle', fill: rb ? C.acc2 : C.ink, 'data-read': rb });
+        // right side: the charge over time, or (step 4) the trade
+        if (k === 3) paintTrade(svg); else paintPlot(svg);
+        // controls
+        button(svg, 24, 668, 130, 'write 1', 'w1');
+        button(svg, 168, 668, 130, 'write 0', 'w0');
+        button(svg, 312, 668, 110, 'wait', 'wait');
+        button(svg, 436, 668, 130, 'refresh', 'ref');
+        T(svg, 586, 692, 'wait = time passes and the charge leaks', 't-s', 'n', { 'dominant-baseline': 'central', fill: C.ink2 });
+    }
+    function paintPlot(svg) {
+        const P = B2.plot, ws = Math.max(0, S.t2 - WIN), px = (t) => P.x0 + (t - ws) * P.dx, x1 = px(ws + WIN);
+        T(svg, P.x0, 150, 'charge over time', 't-h', 'n');
+        wire(svg, [[P.x0, B2.bar.y0 - 10], [P.x0, cY(0)], [x1, cY(0)]], 'n');
+        T(svg, P.x0 - 10, cY(1), 'full', 't-s', 'n', { 'text-anchor': 'end', 'dominant-baseline': 'central', fill: C.ink2 });
+        T(svg, P.x0 - 10, cY(0), 'empty', 't-s', 'n', { 'text-anchor': 'end', 'dominant-baseline': 'central', fill: C.ink2 });
+        T(svg, x1, cY(0) + 28, 'time →', 't-s', 'n', { 'text-anchor': 'end', fill: C.ink2 });
+        el('line', { x1: P.x0, y1: cY(TH), x2: x1, y2: cY(TH), stroke: C.ink, 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }, svg);
+        const h = S.hist.filter(p => p.t >= ws);
+        // the would-be leak with no refresh: dashed, to where it crosses the threshold
+        if (!S.wl2 && S.c > TH) { let c = S.c, t = S.t2; const f = [[px(t), cY(c)]]; while (c > TH) { c *= LEAK; t += 1; f.push([px(t), cY(c)]); }
+            if (t <= ws + WIN) { el('polyline', { points: pts(f), fill: 'none', stroke: C.mute, 'stroke-width': 1.8, 'stroke-dasharray': '5 5' }, svg);
+                el('circle', { cx: px(t), cy: cY(c), r: 5, fill: '#fff', stroke: C.ink2, 'stroke-width': 1.5 }, svg);
+                T(svg, Math.min(px(t), x1 - 50), cY(c) + 30, 'reads 0 here', 't-s', 'n', { 'text-anchor': 'middle', fill: C.ink2 }); } }
+        if (h.length) el('polyline', { points: pts(h.map(p => [px(p.t), cY(p.c)])), fill: 'none', stroke: C.acc, 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'data-plot': 1, 'data-last': S.c.toFixed(4) }, svg);
+        const seen = new Set();
+        for (let i = 0; i < h.length; i++) { const p = h[i]; if (!p.ev || seen.has(p.t)) continue; seen.add(p.t);
+            const lab = p.ev === 'r' ? 'refresh' : 'write ' + p.c;
+            T(svg, px(p.t), B2.bar.y0 - 18, lab, 't-s', 'n', { 'text-anchor': p.t === ws ? 'start' : 'middle', fill: p.ev === 'r' ? C.cfg : C.ink2, 'data-ev': p.ev });
+            if (p.ev === 'r') jdot(svg, px(p.t), cY(p.c), 'wr', 5); }
+        if (S.hist.some(p => p.ev === 'r')) T(svg, P.x0, 610, 'Refresh each row every few tens of milliseconds.', 't-l', 'n', { fill: C.ink });
+    }
+    function paintTrade(svg) {
+        const X = 700, cS = 1000, cD = 1130, Y = 196;
+        T(svg, X, 150, 'The trade', 't-h', 'n', { fill: C.acc2 });
+        T(svg, cS, Y, 'SRAM', 't-st', 'n', { 'text-anchor': 'middle' }); T(svg, cD, Y, 'DRAM', 't-st', 'n', { 'text-anchor': 'middle' });
+        el('line', { x1: X, y1: Y + 14, x2: 1200, y2: Y + 14, stroke: C.ink2, 'stroke-width': 1.2 }, svg);
+        const rows = [['Per bit', '6T', '1T1C'], ['Density', 'lower', 'higher'], ['Cost per bit', 'higher', 'lower'], ['Speed', 'faster', 'slower'], ['Refresh', 'none', 'needed']];
+        rows.forEach(([l, a, d], i) => { const y = Y + 52 + 46 * i;
+            T(svg, X, y, l, 't-l', 'n'); T(svg, cS, y, a, 't-l', 'n', { 'text-anchor': 'middle', 'data-sram': l }); T(svg, cD, y, d, 't-l', 'n', { 'text-anchor': 'middle', 'data-dram': l });
+            el('line', { x1: X, y1: y + 16, x2: 1200, y2: y + 16, stroke: C.hair, 'stroke-width': 1 }, svg); });
+        T(svg, X, 500, 'SRAM: caches, FPGA block RAM, register files', 't-l', 'n');
+        T(svg, X, 536, 'DRAM: main memory', 't-l', 'n');
+        T(svg, X, 610, '1 transistor versus 6: far more bits fit on a chip.', 't-l', 'n', { fill: C.acc2 });
+    }
+
+    // ============ STEP CARD + RENDER ============
+    const PAINT = { 1: paint1, 2: paint2 };
+    function paintCard() {
+        const b = page, k = st[b], n = STEPS[b].length, t = STEPS[b][k], sg = segOf(b, k);
+        $('snum' + b).textContent = `STEP ${k + 1} OF ${n}`;
+        $('reason' + b).innerHTML = t.h; $('why' + b).innerHTML = t.w;
+        $('bk' + b).disabled = k === 0; $('nxt' + b).disabled = k === n - 1;
+        $('segchip').innerHTML = `segment <b>${sg.id.toUpperCase()}</b> &middot; ${sg.name} &middot; start <b>#${sg.id}</b>`;
+    }
+    function drawPage() { PAINT[page](); paintCard(); }
+    const tabs = Array.from(document.querySelectorAll('.tab'));
+    function render() {
+        for (let i = 1; i <= NPAGES; i++) $('p' + i).classList.toggle('active', i === page);
+        tabs.forEach(t => t.classList.toggle('on', +t.dataset.page === page));
+        document.querySelectorAll('[data-dot]').forEach(d => d.classList.toggle('on', +d.dataset.dot <= page));
+        $('pcNum').textContent = page; drawPage();
+    }
+    const defsEl = $('defs'), defsBtn = $('defsBtn');
+    const defsOpen = () => defsEl.classList.contains('open');
+    function openDefs() { defsEl.classList.add('open'); defsBtn.classList.add('on'); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
+    function closeDefs() { defsEl.classList.remove('open'); defsBtn.classList.remove('on'); }
+    const toggleDefs = () => defsOpen() ? closeDefs() : openDefs();
+    function setPage(n) { closeDefs(); page = Math.max(1, Math.min(NPAGES, n)); render(); }
+    function setStep(k) { const b = page; st[b] = Math.max(0, Math.min(STEPS[b].length - 1, k)); INIT[b][st[b]](); drawPage(); }
+    function advance(dir = 1) { setStep(st[page] + dir); }
+    function doReset() { if (defsOpen()) return; setStep(st[page]); }
+    function goSeg(id) { const g = SEGS.find(s => s.id === id); if (!g) return; defaults(); page = g.b; st[g.b] = g.k; INIT[g.b][g.k](); setPage(g.b); }
+    function segJump(dir) { const cur = segOf(page, st[page]), i = SEGS.indexOf(cur), j = Math.max(0, Math.min(SEGS.length - 1, i + dir)); goSeg(SEGS[j].id); }
+    function act(a) {
+        if (a === 'wl') { S.wl ^= 1; settle(); }
+        else if (a === 'drv') { S.drv = S.drv === null ? 0 : S.drv === 0 ? 1 : null; settle(); }
+        else if (a === 'w1') dWrite(1);
+        else if (a === 'w0') dWrite(0);
+        else if (a === 'wait') dWait();
+        else if (a === 'ref') dRefresh();
+        drawPage();
+    }
+
+    buildPages();
+    tabs.forEach(t => t.addEventListener('click', () => setPage(+t.dataset.page)));
+    document.querySelectorAll('[data-reset]').forEach(b => b.addEventListener('click', () => { doReset(); b.blur(); }));
+    for (let b = 1; b <= NPAGES; b++) { $('nxt' + b).addEventListener('click', e => { advance(1); e.currentTarget.blur(); }); $('bk' + b).addEventListener('click', e => { advance(-1); e.currentTarget.blur(); }); }
+    defsBtn.addEventListener('click', () => { toggleDefs(); defsBtn.blur(); });
+    defsEl.addEventListener('click', e => { if (e.target === defsEl) closeDefs(); });
+    document.addEventListener('keydown', (e) => {
+        const k = e.key;
+        if (k >= '1' && k <= String(NPAGES)) { setPage(+k); e.preventDefault(); return; }
+        if (k === 'd' || k === 'D') { toggleDefs(); e.preventDefault(); return; }
+        if (defsOpen()) { if (k === 'Escape') closeDefs(); e.preventDefault(); return; }
+        switch (k) {
+            case ' ': case 'ArrowDown': advance(1); e.preventDefault(); break;
+            case 'ArrowUp': advance(-1); e.preventDefault(); break;
+            case 'ArrowRight': setPage(page + 1); e.preventDefault(); break;
+            case 'ArrowLeft': setPage(page - 1); e.preventDefault(); break;
+            case '[': segJump(-1); e.preventDefault(); break;
+            case ']': segJump(1); e.preventDefault(); break;
+            case 'r': case 'R': doReset(); e.preventDefault(); break;
+        }
+    });
+
+    // ============ SELF-TEST API + DEEP LINKS ============
+    window.__api = { setPage, setStep, advance, goSeg, act, openDefs, closeDefs, getState: () => ({ page, st: { ...st }, S: JSON.parse(JSON.stringify(S)) }) };
+    defaults();
+    const fromHash = () => { const m = location.hash.match(/^#(s\d\d)$/); if (m && SEGS.some(s => s.id === m[1])) { goSeg(m[1]); return true; } return false; };
+    window.addEventListener('hashchange', fromHash);
+    if (!fromHash()) {
+        const q = new URLSearchParams(location.search);
+        goSeg('s01');
+        if (q.get('beat')) { const b = Math.max(1, Math.min(NPAGES, +q.get('beat'))); setPage(b); setStep(q.get('step') ? +q.get('step') : 0); }
+    }
+
+    // ============ IN-PAGE ASSERTIONS (house rule; ?verify) ============
+    function runAssertions() {
+        const fails = [];
+        const near = (a, b) => Math.abs(a - b) < 1e-3;
+        for (const g of SEGS) { goSeg(g.id); if (page !== g.b || st[g.b] !== g.k || segOf(page, st[page]) !== g) fails.push('segment ' + g.id); }
+        // ---- beat 1: the SRAM cell, drawn values against the state
+        const b1Drawn = () => { const d = $('d1'), bl = d.querySelector('[data-bl="t"]').dataset.v, blb = d.querySelector('[data-bl="b"]').dataset.v;
+            return { q: +d.querySelector('[data-q]').dataset.q, qb: +d.querySelector('[data-qb]').dataset.qb, bl: bl === '' ? null : +bl, blb: blb === '' ? null : +blb,
+                     wl: +d.querySelector('[data-wlv]').dataset.wlv, sw: Array.from(d.querySelectorAll('[data-switch]')).map(e => +e.dataset.closed) }; };
+        const b1Check = (tag, q, wl, drv) => { const D = b1Drawn();
+            const ebl = wl && drv !== null ? drv : wl ? q : null;
+            if (S.q !== q || D.q !== q || D.qb !== 1 - q) fails.push(tag + ' Q');
+            if (D.wl !== wl || D.sw.join() !== (wl ? '1,1' : '0,0')) fails.push(tag + ' WL/switches');
+            if (D.bl !== ebl || D.blb !== (ebl === null ? null : 1 - ebl)) fails.push(tag + ' bit lines'); };
+        goSeg('s01');
+        [[1, 0, null], [1, 1, null], [0, 1, 0], [0, 0, null]].forEach(([q, wl, drv], k) => { setStep(k); b1Check('b1 step ' + (k + 1), q, wl, drv); });
+        // random clicks against an independent shadow cell: Q changes only when WL = 1 and the driven bit lines disagree with it
+        goSeg('s01');
+        { let q = 1, wl = 0, drv = null, seed = 4242, flips = 0, holds = 0; const rnd = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+          for (let t = 0; t < 400; t++) {
+            const q0 = q;
+            if (rnd(2)) { act('wl'); wl ^= 1; } else { act('drv'); drv = drv === null ? 0 : drv === 0 ? 1 : null; }
+            if (wl === 1 && drv !== null) q = drv;
+            if (q !== q0) { flips++; if (!(wl === 1 && drv !== null && drv !== q0)) fails.push('b1 flip rule ' + t); }
+            if (wl === 0) { holds++; if (S.q !== q0) fails.push('b1 hold ' + t); }
+            b1Check('b1 random ' + t, q, wl, drv);
+          }
+          if (flips < 10 || holds < 50) fails.push(`b1 random coverage ${flips}/${holds}`); }
+        // ---- beat 2: the DRAM cell
+        const b2Drawn = () => { const d = $('d2'), bar = d.querySelector('[data-charge]');
+            return { c: +bar.dataset.charge, h: +bar.getAttribute('height'), read: +d.querySelector('[data-read]').dataset.read, wl: +d.querySelector('[data-wlv]').dataset.wlv,
+                     plot: d.querySelector('[data-plot]'), sw: +d.querySelector('[data-switch]').dataset.closed }; };
+        const b2Check = (tag, c, wl) => { const D = b2Drawn();
+            if (!near(S.c, c) || !near(D.c, Math.max(0, Math.min(1, c))) || Math.abs(D.h - 320 * c) > 0.01) fails.push(tag + ' charge');
+            if (D.read !== (c > 0.5 ? 1 : 0)) fails.push(tag + ' read');
+            if (D.wl !== wl || D.sw !== wl) fails.push(tag + ' WL/switch');
+            if (st[2] !== 3 && (!D.plot || !near(+D.plot.dataset.last, c))) fails.push(tag + ' plot end'); };
+        goSeg('s02'); b2Check('b2 step 1', 1, 1);
+        setStep(1); b2Check('b2 step 2', 0.85 ** 4, 0); if (!(0.85 ** 4 > 0.5 && 0.85 ** 5 < 0.5)) fails.push('b2 step 2 shows the last readable point');
+        { const pl = $('d2').querySelector('[data-plot]').getAttribute('points').split(' ').map(p => +p.split(',')[1]);
+          for (let i = 2; i < pl.length; i++) if (!(pl[i] > pl[i - 1])) fails.push('b2 leak not monotone ' + i); }     // SVG y grows as charge falls
+        setStep(2); b2Check('b2 step 3', 1, 0);
+        { const ev = Array.from($('d2').querySelectorAll('[data-ev="r"]')); if (ev.length !== 2) fails.push('b2 two refreshes'); if (Math.min(...S.hist.map(p => p.c).slice(1)) <= 0.5) fails.push('b2 refresh came too late'); }
+        setStep(3); b2Check('b2 step 4', 1, 0);
+        { const d = $('d2'), g = (a, l) => d.querySelector(`[data-${a}="${l}"]`).textContent;
+          if (g('sram', 'Per bit') !== '6T' || g('dram', 'Per bit') !== '1T1C' || g('sram', 'Refresh') !== 'none' || g('dram', 'Refresh') !== 'needed'
+              || g('sram', 'Speed') !== 'faster' || g('dram', 'Density') !== 'higher' || g('dram', 'Cost per bit') !== 'lower') fails.push('b2 trade table'); }
+        // random clicks against an independent shadow: leak only while waiting (monotone down), refresh restores what it reads
+        goSeg('s02'); setStep(2);
+        { let c = 1, wl = 0, seed = 777, leaks = 0, lost = 0; const rnd = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+          for (let t = 0; t < 400; t++) {
+            const o = rnd(10), c0 = S.c;
+            if (o < 6) { act('wait'); c = c * 0.85; wl = 0; leaks++; if (c0 > 0 && !(S.c < c0)) fails.push('b2 leak ' + t); }
+            else if (o < 8) { act('ref'); const r = c > 0.5 ? 1 : 0; if (!r && c0 > 0) lost++; c = r; wl = 0; }
+            else if (o === 8) { act('w1'); c = 1; wl = 1; } else { act('w0'); c = 0; wl = 1; }
+            b2Check('b2 random ' + t, c, wl);
+          }
+          if (leaks < 100 || lost < 1) fails.push(`b2 random coverage ${leaks}/${lost}`); }
+        // ---- overbars: every barred tspan on the active page has its drawn line
+        for (const [b, k] of [[1, 0], [1, 1], [1, 2], [1, 3]]) { setPage(b); setStep(k); const d = $('d' + b), n = d.querySelectorAll('tspan[data-ov]').length, ls = Array.from(d.querySelectorAll('[data-ovline]'));
+            if (!n || ls.length !== n || ls.some(l => !(+l.getAttribute('x2') - +l.getAttribute('x1') > 5))) fails.push(`overbars b${b}s${k}`); }
+        // ---- geometry on every frame: text inside the viewBox, no overlaps, no panel overflow, contrast
+        const overlap = (a, b, pad) => a.x < b.x + b.width + pad && b.x < a.x + a.width + pad && a.y < b.y + b.height + pad && b.y < a.y + a.height + pad;
+        let measured = 0, contrasted = 0, frames = 0;
+        function texts(svg, tag) {
+            const [vx, vy, vw, vh] = svg.getAttribute('viewBox').split(' ').map(Number), out = [];
+            for (const t of Array.from(svg.querySelectorAll('text'))) {
+                if (!t.textContent.trim()) continue; const b = t.getBBox(); if (!b.width) continue; measured++;
+                out.push({ t, b });
+                if (b.x < vx - 0.5 || b.y < vy - 0.5 || b.x + b.width > vx + vw + 0.5 || b.y + b.height > vy + vh + 0.5) fails.push(`${tag} text outside: ` + t.textContent.slice(0, 24));
+            }
+            for (const g of Array.from(svg.querySelectorAll('[data-fit]'))) { const r = g.querySelector('rect').getBBox(), t = g.querySelector('text').getBBox();
+                if (t.x < r.x + 3 || t.x + t.width > r.x + r.width - 3) fails.push(`${tag} text wider than its box: ` + g.textContent.slice(0, 14)); }
+            for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) if (overlap(out[i].b, out[j].b, 2)) fails.push(`${tag} overlap "${out[i].t.textContent.slice(0, 14)}" / "${out[j].t.textContent.slice(0, 14)}"`);
+        }
+        const sweep = (tag) => { const ds = $('designSurface'); if (ds.scrollHeight > 1080 + 1 || ds.scrollWidth > 1920 + 1) fails.push('overflow ' + tag);
+            document.querySelectorAll('.page.active .panel, .page.active .card, .defs.open .defs-card').forEach(p => { if (p.scrollHeight > p.clientHeight + 1 || p.scrollWidth > p.clientWidth + 1) fails.push('panel overflow ' + tag + ' ' + p.className.split(' ').slice(0, 3).join('.')); });
+            const stg = $('stage').getBoundingClientRect(); document.querySelectorAll('.page.active > *').forEach(p => { if (p.getBoundingClientRect().bottom > stg.bottom + 1) fails.push('below stage ' + tag); }); };
+        const lum = (r, g, b) => { const q = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }; return 0.2126 * q(r) + 0.7152 * q(g) + 0.0722 * q(b); };
+        function contrastGate(tag) {
+            const els = Array.from(document.querySelectorAll('.page.active svg text, .page.active svg tspan, .page.active .panel *:not(svg *), .footer *')).filter(t => t.getBoundingClientRect().width && Array.from(t.childNodes).some(n => n.nodeType === 3 && n.textContent.trim()));
+            for (const t of els) { const cs = getComputedStyle(t), isSvg = t instanceof SVGElement, col = isSvg ? cs.fill : cs.color, m = col.match(/rgba?\(([^)]*)\)/); if (!m) continue;
+                if (t.closest('button:disabled')) continue;
+                const [r, g, b, a = 1] = m[1].split(',').map(Number); let op = a * (isSvg ? +cs.fillOpacity : 1);
+                for (let n = t; n && n.nodeType === 1; n = n.parentNode) op *= +getComputedStyle(n).opacity;
+                const bl = (c) => c * op + 255 * (1 - op), L = lum(bl(r), bl(g), bl(b)), cr = 1.05 / (L + 0.05); contrasted++;
+                if (cr < 3 - 1e-6) { fails.push(`${tag}: pale text "${t.textContent.slice(0, 14)}" ${cr.toFixed(2)}:1`); return; } } }
+        const frameAll = (tag) => { frames++; texts($('d' + page), tag); sweep(tag); contrastGate(tag); };
+        for (let b = 1; b <= NPAGES; b++) { defaults(); setPage(b); for (let k = 0; k < STEPS[b].length; k++) { setStep(k); frameAll(`b${b}s${k}`); } }
+        goSeg('s01'); for (const seq of [['drv'], ['drv', 'drv'], ['wl', 'drv', 'drv'], ['wl', 'drv']]) { setStep(0); seq.forEach(a => act(a)); frameAll('b1 ' + seq.join('+')); }
+        goSeg('s02'); for (const seq of [['wait'], ['w0'], ['w0', 'wait'], ['wait', 'wait', 'ref'], Array(20).fill('wait'), Array(5).fill('wait').concat(['ref'])]) { setStep(1); seq.forEach(a => act(a)); frameAll('b2 ' + seq.slice(0, 3).join('+')); }
+        openDefs(); sweep('defs'); closeDefs();
+        if (frames < 16) fails.push('too few frames: ' + frames);
+        if (measured < frames * 14) fails.push('too few text boxes measured: ' + measured);
+        if (contrasted < frames * 20) fails.push('too few texts checked for contrast: ' + contrasted);
+        // ---- back-frame identity on every stepped beat
+        const frame = () => document.querySelector('.page.active').innerHTML;
+        for (let b = 1; b <= NPAGES; b++) { setPage(b); for (let k = 0; k < STEPS[b].length - 1; k++) { setStep(k); const A0 = frame(); advance(1); advance(-1); if (st[b] !== k || frame() !== A0) fails.push(`b${b} back ${k}`); }
+            setStep(0); if (!$('bk' + b).disabled) fails.push(`b${b} back enabled at 0`); }
+        // ---- American spelling on everything visible; no section numbers on screen; no primes as complements
+        const all = document.body.innerText; const sp = all.match(/colour|labell|centre|centred|behaviour|modell|optimis|minimis|analys(e|ing)/i); if (sp) fails.push('spelling: ' + sp[0]);
+        if (/§|\b\d+\.\d+\.\d+\b/.test(all)) fails.push('section number on screen');
+        if (/[A-Za-z]'(?![a-z])|master|slave/i.test(all.replace(/’/g, ''))) fails.push('prime or master/slave on screen');
+
+        goSeg('s01');
+        if (fails.length) document.title += ' — ASSERT FAIL: ' + [...new Set(fails)].slice(0, 14).join(', ');
+        else document.title += ` — ASSERT PASS (${frames} frames, ${measured} boxes, ${contrasted} contrast)`;
+    }
+    if (location.search.indexOf('verify') >= 0) {
+        try { runAssertions(); }
+        catch (e) { document.title += ' — ASSERT FAIL: exception in the checks: ' + e.message + ' ' + (e.stack || '').split('\n')[1]; }
+    }
+</script>
+</body>
+</html>

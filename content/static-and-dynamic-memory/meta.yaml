@@ -1,0 +1,9 @@
+title: "Static versus Dynamic Memory"
+description: "What is inside each box of a memory array: an SRAM cell holds its bit in a loop of two inverters (6 transistors, no refresh), while a DRAM cell holds it as charge on a capacitor (1 transistor and 1 capacitor) that leaks and must be refreshed."
+chapter: implementation-technologies
+section: memory
+order: 60102
+
+graphics:
+  01-interactive.html:
+    caption: "Interactive: an SRAM cell's two-inverter loop holding its bit, read and written through its access switches (6 transistors per bit), and a DRAM cell's capacitor charging, leaking and being refreshed (1 transistor and 1 capacitor per bit)"

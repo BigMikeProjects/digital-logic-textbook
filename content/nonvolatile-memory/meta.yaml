@@ -1,0 +1,9 @@
+title: "Nonvolatile Memory: ROM and Flash"
+description: "Volatile memory (SRAM, DRAM) loses its bits when power is removed; nonvolatile memory keeps them. A ROM is a stored truth table with no write port, and flash keeps each bit as charge trapped on a floating gate, erased a block at a time."
+chapter: implementation-technologies
+section: memory
+order: 60104
+
+graphics:
+  01-interactive.html:
+    caption: "Interactive: SRAM loses its bits at power-off while flash keeps them, a ROM read as a stored truth table (a full adder), and a flash cell that traps charge on a floating gate, with block erase, wear and wear leveling, and the Basys 3 loading its design from flash at power-on"
